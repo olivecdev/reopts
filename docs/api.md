@@ -21,6 +21,12 @@ A scoped enum detailing the failure reason from the parser engine.
 | `MissingRequiredOption` | A scalar field without a default container wrapper (`std::optional`, `std::vector`) was omitted. |
 | `UnexpectedPositional` | A positional argument was provided, but the struct has no unassigned positional fields. |
 
+```cpp
+std::string ParseError::message() const;
+```
+
+* **Description:** Returns a human-readable message describing the error, suitable for logging or displaying to the user.
+
 ### `reopts::parse`
 
 The primary entry point for parsing command-line arguments into a strongly typed aggregate struct.
