@@ -9,7 +9,7 @@
 #                                               ░██                             
 #                                               ░██                             
 #
-#   SPDX-FileCopyrightText: 2024-2026 Carlos Nihelton <cn@olivec.dev>
+#   SPDX-FileCopyrightText: 2026 Carlos Nihelton <cn@olivec.dev>
 #   SPDX-License-Identifier: Apache-2.0
 #
 # CMakeLists.txt optimized for a single-header-only-library project.
@@ -24,6 +24,7 @@ target_sources(reopts INTERFACE
     FILE_SET HEADERS
     BASE_DIRS include
     FILES include/reopts/reopts.hpp
+          include/reopts/detail/chunk_words_view.hpp
 )
 target_compile_features(reopts INTERFACE cxx_std_26)
 

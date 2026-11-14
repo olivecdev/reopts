@@ -1,0 +1,214 @@
+#include <boost/ut.hpp>
+#include <ranges>
+#include <string_view>
+#include <vector>
+
+#include <reopts/detail/chunk_words_view.hpp>
+
+namespace {
+    using reopts::detail::ChunkWordsView;
+    using reopts::detail::chunk_words;
+
+    [[nodiscard]]
+    std::vector<std::string_view> collect(std::string_view id) {
+        std::vector<std::string_view> out;
+        for (auto word : ChunkWordsView{id}) {
+            out.push_back(word);
+        }
+        return out;
+    }
+
+    [[nodiscard]]
+    bool words_alias_source(std::string_view id) {
+        for (auto word : ChunkWordsView{id}) {
+            if (word.data() < id.data() || word.data() + word.size() > id.data() + id.size()) {
+                return false;
+            }
+            if (word.empty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+} // namespace
+
+int main() {
+    using namespace boost::ut;
+    using namespace boost::ut::literals;
+    using V = std::vector<std::string_view>;
+
+    "empty"_test = [] {
+        expect(collect("") == V{});
+        expect(collect("_") == V{});
+        expect(collect("__") == V{});
+        expect(collect("___") == V{});
+        expect(ChunkWordsView{""}.begin() == ChunkWordsView{""}.end());
+    };
+
+    "snake"_test = [] {
+        expect(collect("foo") == V{"foo"});
+        expect(collect("foo_bar") == V{"foo", "bar"});
+        expect(collect("foo__bar") == V{"foo", "bar"});
+        expect(collect("_foo") == V{"foo"});
+        expect(collect("foo_") == V{"foo"});
+        expect(collect("_foo_") == V{"foo"});
+        expect(collect("_foo__bar_") == V{"foo", "bar"});
+        expect(collect("__foo__bar__") == V{"foo", "bar"});
+        expect(collect("FOO_BAR") == V{"FOO", "BAR"});
+        expect(collect("Foo_Bar") == V{"Foo", "Bar"});
+        expect(collect("a_b_c") == V{"a", "b", "c"});
+    };
+
+    "camel"_test = [] {
+        expect(collect("fooBar") == V{"foo", "Bar"});
+        expect(collect("fooBarBaz") == V{"foo", "Bar", "Baz"});
+        expect(collect("FooBar") == V{"Foo", "Bar"});
+        expect(collect("fooBAR") == V{"foo", "BAR"});
+        expect(collect("aB") == V{"a", "B"});
+        expect(collect("aBcDe") == V{"a", "Bc", "De"});
+    };
+
+    "acronym"_test = [] {
+        expect(collect("HTMLParser") == V{"HTML", "Parser"});
+        expect(collect("parseHTML") == V{"parse", "HTML"});
+        expect(collect("parseHTMLParser") == V{"parse", "HTML", "Parser"});
+        expect(collect("PDFFile") == V{"PDF", "File"});
+        expect(collect("IOError") == V{"IO", "Error"});
+        expect(collect("getHTTPResponseCode") == V{"get", "HTTP", "Response", "Code"});
+        expect(collect("simpleXMLParser") == V{"simple", "XML", "Parser"});
+        // Trailing acronym has no lowercase lookahead, stays glued.
+        expect(collect("parseHTMLPARSER") == V{"parse", "HTMLPARSER"});
+    };
+
+    "digits_basic"_test = [] {
+        expect(collect("foo2") == V{"foo", "2"});
+        expect(collect("foo123") == V{"foo", "123"});
+        expect(collect("foo2bar") == V{"foo", "2", "bar"});
+        expect(collect("foo123bar") == V{"foo", "123", "bar"});
+        // Digit runs stay together, no per-digit split.
+        expect(collect("a12b34") == V{"a", "12", "b", "34"});
+        expect(collect("a1B2c3") == V{"a", "1", "B", "2", "c", "3"});
+        expect(collect("v2") == V{"v", "2"});
+        expect(collect("arg10Name") == V{"arg", "10", "Name"});
+        expect(collect("test123Test456") == V{"test", "123", "Test", "456"});
+    };
+
+    "digits_camel_acronym"_test = [] {
+        expect(collect("UTF8Parser") == V{"UTF", "8", "Parser"});
+        expect(collect("h264Decoder") == V{"h", "264", "Decoder"});
+        expect(collect("mp3Player") == V{"mp", "3", "Player"});
+        expect(collect("sha256sum") == V{"sha", "256", "sum"});
+        expect(collect("version2Number") == V{"version", "2", "Number"});
+        expect(collect("foo2Bar") == V{"foo", "2", "Bar"});
+        expect(collect("fooBar2") == V{"foo", "Bar", "2"});
+        expect(collect("BAR2BAZ") == V{"BAR", "2", "BAZ"});
+        expect(collect("HTML5Parser") == V{"HTML", "5", "Parser"});
+        expect(collect("A1") == V{"A", "1"});
+        expect(collect("a1") == V{"a", "1"});
+    };
+
+    "digits_snake_mixed"_test = [] {
+        expect(collect("foo_2") == V{"foo", "2"});
+        expect(collect("foo_2bar") == V{"foo", "2", "bar"});
+        expect(collect("foo_2Bar") == V{"foo", "2", "Bar"});
+        expect(collect("foo2_bar") == V{"foo", "2", "bar"});
+        expect(collect("version_2_number") == V{"version", "2", "number"});
+        expect(collect("UTF8_parser") == V{"UTF", "8", "parser"});
+        expect(collect("my_URL2Parser") == V{"my", "URL", "2", "Parser"});
+        expect(collect("1_2") == V{"1", "2"});
+        expect(collect("_foo2_") == V{"foo", "2"});
+        expect(collect("__foo2__bar3__") == V{"foo", "2", "bar", "3"});
+    };
+
+    "single_chars"_test = [] {
+        expect(collect("a") == V{"a"});
+        expect(collect("A") == V{"A"});
+        expect(collect("1") == V{"1"});
+        expect(collect("12") == V{"12"});
+        expect(collect("1a") == V{"1", "a"});
+        expect(collect("a1") == V{"a", "1"});
+        expect(collect("_1_") == V{"1"});
+    };
+
+    "iterator_semantics"_test = [] {
+        // Empty range: begin == end.
+        expect(ChunkWordsView{""}.begin() == ChunkWordsView{""}.end());
+        expect(ChunkWordsView{"___"}.begin() == ChunkWordsView{"___"}.end());
+
+        // Multi-pass: independent begins stay equal through increments.
+        ChunkWordsView view{"fooBarBaz"};
+        auto           b1 = view.begin();
+        auto           b2 = view.begin();
+        expect(b1 == b2);
+        expect(*b1 == std::string_view{"foo"});
+        ++b1;
+        ++b2;
+        expect(b1 == b2);
+        expect(*b1 == std::string_view{"Bar"});
+
+        // Post-increment yields the old element.
+        auto it  = view.begin();
+        auto old = it++;
+        expect(*old == std::string_view{"foo"});
+        expect(*it == std::string_view{"Bar"});
+
+        // Range-for is repeatable (lazy, non-consuming).
+        std::size_t n1 = 0, n2 = 0;
+        for ([[maybe_unused]] auto word : view) {
+            ++n1;
+        }
+        for ([[maybe_unused]] auto word : view) {
+            ++n2;
+        }
+        expect(n1 == 3ul);
+        expect(n2 == 3ul);
+
+        // Zero-copy: words point into the source identifier.
+        expect(words_alias_source("fooBar2Baz"));
+        expect(words_alias_source("my_URL2Parser"));
+    };
+
+    "ranges_concepts"_test = [] {
+        static_assert(std::ranges::view<ChunkWordsView>);
+        static_assert(std::ranges::forward_range<ChunkWordsView>);
+        static_assert(std::forward_iterator<ChunkWordsView::iterator>);
+        static_assert(std::same_as<std::ranges::range_value_t<ChunkWordsView>, std::string_view>);
+
+        // Pipe into other adaptors: proves view + laziness composes.
+        constexpr std::string_view id{"fooBar2"};
+        auto piped = id | chunk_words | std::views::transform([](std::string_view word) {
+            return word.size();
+        });
+        expect(std::vector<std::size_t>{piped.begin(), piped.end()} == std::vector<std::size_t>{3, 3, 1});
+    };
+
+    "factory"_test = [] {
+        expect(collect("fooBar2") == V{"foo", "Bar", "2"});
+        // Adaptor direct call.
+        {
+            auto view = reopts::detail::chunk_words("fooBar2");
+            static_assert(std::same_as<decltype(view), ChunkWordsView>);
+            expect(std::vector<std::string_view>{view.begin(), view.end()} == V{"foo", "Bar", "2"});
+        }
+        {
+            auto view = chunk_words(std::string_view{"UTF8Parser"});
+            expect(std::vector<std::string_view>{view.begin(), view.end()} == V{"UTF", "8", "Parser"});
+        }
+        // Adaptor piped call.
+        {
+            constexpr std::string_view id{"fooBar2"};
+            auto                     view = id | chunk_words;
+            static_assert(std::same_as<decltype(view), ChunkWordsView>);
+            expect(std::vector<std::string_view>{view.begin(), view.end()} == V{"foo", "Bar", "2"});
+        }
+        // constexpr: factory + iteration work at compile time.
+        static_assert([] {
+            auto view = chunk_words(std::string_view{"a1B2"});
+            auto it   = view.begin();
+            return *it++ == "a" && *it++ == "1" && *it++ == "B" && *it++ == "2" &&
+                   it == view.end();
+        }());
+    };
+
+    return 0;
+}
