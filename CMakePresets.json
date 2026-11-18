@@ -20,13 +20,26 @@
         {
             "name": "fuzz",
             "displayName": "libFuzzer harnesses (Clang + ASan + UBSan)",
-            "description": "Lexer/chunk-words/cmdline tiers only; parse_struct stays on unit tests (no Clang reflection)",
+            "description": "Lexer/chunk-words/cmdline/style tiers; needs Clang (no reflection there anyway)",
             "generator": "Unix Makefiles",
             "binaryDir": "${sourceDir}/build-fuzz",
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "clang++",
                 "REOPTS_BUILD_TESTS": "OFF",
                 "REOPTS_FUZZ": "ON"
+            }
+        },
+        {
+            "name": "fuzz-afl",
+            "displayName": "AFL++ engine harness (GCC + P2996 reflection)",
+            "description": "Full parse() surface under AFL++; needs afl-g++-fast on PATH (nix devshell provides aflplusplus). Sanitizers always on; coverage comes from the wrapper.",
+            "generator": "Unix Makefiles",
+            "binaryDir": "${sourceDir}/build-fuzz-afl",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "afl-g++-fast",
+                "REOPTS_BUILD_TESTS": "OFF",
+                "REOPTS_FUZZ": "ON",
+                "REOPTS_FUZZ_ENGINE": "ON"
             }
         }
     ],
@@ -38,6 +51,10 @@
         {
             "name": "fuzz",
             "configurePreset": "fuzz"
+        },
+        {
+            "name": "fuzz-afl",
+            "configurePreset": "fuzz-afl"
         }
     ]
 }

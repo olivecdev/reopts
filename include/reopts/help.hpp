@@ -113,18 +113,25 @@ namespace detail {
     };
 
     // `primary, alias, ...` as one immortal string (same pack pattern as
-    // `short_names_of`: mutation feeding `define_static_string`).
+    // `short_names_of`: mutation feeding `define_static_string`). Appends
+    // raw (ptr, n) pairs instead of constructing from the views: the
+    // (ptr, n) string constructor null-checks its argument, and immortal
+    // pointers from `define_static_string` are not comparable in GCC's
+    // constant evaluator.
     template <typename Style, std::meta::info Alt>
     consteval std::string_view subcommand_spelling() {
-        std::string s{subcommand_primary_name<Style, Alt>()};
+        std::string s;
+        auto        primary = subcommand_primary_name<Style, Alt>();
+        s.append(primary.data(), primary.size());
         for (std::string_view a : alt_names_of<Alt>()) {
             s += ", ";
-            s += a;
+            s.append(a.data(), a.size());
         }
         return std::string_view{std::define_static_string(s), s.size()};
     }
 
-    // `add|remove|...` for the usage line, immortal.
+    // `add|remove|...` for the usage line, immortal (same append rule as
+    // above).
     template <typename Struct, typename Style>
     consteval std::string_view subcommand_usage() {
         static constexpr auto alts = subcommand_alternatives_of<Struct>();
@@ -135,7 +142,8 @@ namespace detail {
                 s += "|";
             }
             first = false;
-            s += subcommand_primary_name<Style, a>();
+            auto primary = subcommand_primary_name<Style, a>();
+            s.append(primary.data(), primary.size());
         }
         return std::string_view{std::define_static_string(s), s.size()};
     }

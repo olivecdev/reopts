@@ -108,7 +108,8 @@ Shorts (`-v`), aliases (`--verbose`), explicit values (`--sync=false`), and nega
 (`--no-sync`) are annotations, not types — see below.
 
 See [`docs/api.md`](docs/api.md) for the full reference, [`docs/parser.md`](docs/parser.md)
-and [`docs/lexer.md`](docs/lexer.md) for the engine internals.
+and [`docs/lexer.md`](docs/lexer.md) for the engine internals, [`docs/fuzzing.md`](docs/fuzzing.md)
+for the fuzzing setup, and [`docs/nix.md`](docs/nix.md) for the nix devshell.
 
 ## Annotations
 
