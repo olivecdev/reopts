@@ -24,6 +24,7 @@ target_sources(reopts INTERFACE
     FILE_SET HEADERS
     BASE_DIRS include
     FILES include/reopts/reopts.hpp
+          include/reopts/lexer.hpp
           include/reopts/detail/chunk_words_view.hpp
 )
 target_compile_features(reopts INTERFACE cxx_std_26)

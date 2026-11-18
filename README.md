@@ -91,7 +91,7 @@ you can handle errors as you wish:
   - `options.value_or(...)`
   - `options.value()`, which throws `std::bad_expected_access` if parsing failed.
 - **Multi-platform**: `reopts` works on any Unix-like OS and Windows and acknowledges
-  platform specificities (`reopts::GNUStyle` / `reopts::WinStyle`).
+  platform specificities (`reopts::GNUStyle` / `reopts::PowerShellStyle`).
 - **Simple to use**: Just define a struct with your options and call `reopts::parse<YourStruct>(args)`.
 - **Strong defaults**: Type conventions infer option names, whether they are named or positional, optional or required, unique or counting flags, enums as choices — all using GNU CLI style by default.
 - **Powerful when needed**: Customize runtime parsing via `ParseOptions` and customize reflection via `reopts::help<T>` / `reopts::meta<T>` with `reopts::opt` / `reopts::pos` / `reopts::desc`.
@@ -486,10 +486,10 @@ int main(int argc, char** argv) {
 ### Custom `ParseOptions`
 
 <details>
-<summary>Runtime prefix / separator control — <code>GNUStyle</code> vs <code>WinStyle</code> vs custom</summary>
+<summary>Runtime prefix / separator control — <code>GNUStyle</code> vs <code>PowerShellStyle</code> vs custom</summary>
 
 `reopts::parse` takes an optional `ParseOptions` to control prefix/separator handling at runtime.
-Two presets are provided — `reopts::GNUStyle` (default) and `reopts::WinStyle` — or you can build
+Two presets are provided — `reopts::GNUStyle` (default) and `reopts::PowerShellStyle` — or you can build
 your own.
 
 ```cpp
@@ -514,14 +514,14 @@ static constexpr ParseOptions<char> GNUStyle = {
     .case_sensitive = true,
 };
 
-static constexpr ParseOptions<wchar_t> WinStyle = {
-    .long_prefixes = {L"/", L"-"},
+static constexpr ParseOptions<wchar_t> PowerShellStyle = {
+    .long_prefixes = {L"-"},              // -NoProfile, -Path (never "/": in PowerShell, / starts a path)
     .short_prefixes = {},
-    .kv_separators = {L":"},
+    .kv_separators = {L":"},             // -Path:C:\Temp
     .allow_short_attachments = false,
-    .allow_short_clustering = false,
-    .allow_tail_arguments = true,
-    .case_sensitive = false,
+    .allow_short_clustering = false,     // -abc is one name, not -a -b -c
+    .allow_tail_arguments = true,         // -- ends parameter parsing
+    .case_sensitive = false,             // PowerShell parameters are case-insensitive
 };
 ```
 
@@ -562,12 +562,12 @@ int main(int argc, char** argv) {
 }
 ```
 
-On Windows, prefer the `wstring_view` overload and `WinStyle`:
+On Windows, prefer the `wstring_view` overload and `PowerShellStyle`:
 
 ```cpp
 // Automatically splits GetCommandLineW() into tokens, no argv needed
-auto opts = reopts::parse<ServerOptions>(GetCommandLineW(), reopts::WinStyle);
-// Accepts: /host:localhost /port:8080  or  -host:localhost -port:8080 (case-insensitive)
+auto opts = reopts::parse<ServerOptions>(GetCommandLineW(), reopts::PowerShellStyle);
+// Accepts: -host:localhost -port:8080 (case-insensitive; `/` never starts a parameter)
 ```
 
 </details>

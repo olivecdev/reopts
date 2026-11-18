@@ -9,3 +9,8 @@ add_executable(reopts_chunk_words_tests test_chunk_words.cpp)
 target_link_libraries(reopts_chunk_words_tests PRIVATE Boost::ut reopts::reopts)
 target_compile_features(reopts_chunk_words_tests PRIVATE cxx_std_26)
 add_test(NAME reopts_chunk_words_tests COMMAND reopts_chunk_words_tests)
+
+add_executable(reopts_lexer_tests test_lexer.cpp)
+target_link_libraries(reopts_lexer_tests PRIVATE Boost::ut reopts::reopts)
+target_compile_features(reopts_lexer_tests PRIVATE cxx_std_26)
+add_test(NAME reopts_lexer_tests COMMAND reopts_lexer_tests)
