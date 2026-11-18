@@ -1,8 +1,10 @@
 #pragma once
 
-//   SPDX-FileCopyrightText: 2026 Carlos Nihelton <cn@olivec.dev>
-//   SPDX-License-Identifier: Apache-2.0
-//
+// Tokenizing engine (internal): tokens, argv/cmdline lexers, raw argv
+// views. Users never name these; `parse()` fixes the lexer. Style
+// customization (config, concepts, `GNUStyle`) lives in `style.hpp`.
+
+#include "reopts/style.hpp"
 
 #include <iterator>
 #include <ranges>
@@ -10,59 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace reopts {
-
-    template <typename Char>
-    constexpr bool is_sv_single_char(std::basic_string_view<Char> sv, Char c) {
-        return sv.size() == 1 && sv[0] == c;
-    }
-
-    /// Runtime configuration for the lexer (syntax alphabet only, no naming).
-    /// Empty `long_prefix` disables long options, `C{}` `short_prefix`
-    /// disables short options, empty `trailing_delimiter` disables trailing
-    /// mode. A separator of `C{}` never matches, so `=` stays literal. When
-    /// both prefixes are disabled, the separator alone tokenizes bare
-    /// `name<sep>value` pairs.
-    template <typename Char>
-    struct BasicLexerConfig {
-        std::basic_string_view<Char> long_prefix           = {};
-        Char                         short_prefix          = Char{};
-        Char                         param_value_separator = Char{};
-        std::basic_string_view<Char> trailing_delimiter    = {};
-
-        constexpr bool allow_short_clustering() const {
-            return short_prefix != Char{} && !is_sv_single_char(long_prefix, short_prefix);
-        }
-
-        constexpr bool allow_trailing_args() const { return !trailing_delimiter.empty(); }
-
-        constexpr bool allow_short_names() const { return short_prefix != Char{}; }
-
-        constexpr bool allow_bare_key_values() const {
-            return long_prefix.empty() && short_prefix == Char{} &&
-                   param_value_separator != Char{};
-        }
-    };
-
-    using LexerConfig  = BasicLexerConfig<char>;
-    using WLexerConfig = BasicLexerConfig<wchar_t>;
-
-    /// Naming side: compile-time C++-identifier -> CLI-spelling mapping.
-    template <typename Style, typename Char>
-    concept NamingStyle = requires(std::basic_string_view<Char> id) {
-        { Style::convert_identifier_to_cli_case(id) } -> std::same_as<std::basic_string<Char>>;
-    };
-
-    /// Full CLI style: naming + default runtime lexer alphabet + negation
-    /// spelling for `Char`. An empty `negation_prefix` means the style
-    /// offers no negation (a negation annotation under it is an error).
-    template <typename Style, typename Char>
-    concept CliStyle = NamingStyle<Style, Char> && requires {
-        { Style::template lexer_config<Char>() } -> std::same_as<BasicLexerConfig<Char>>;
-        {
-            Style::template negation_prefix<Char>()
-        } -> std::same_as<std::basic_string_view<Char>>;
-    };
+namespace reopts::detail {
 
     /// Char-agnostic strict number check (whole view must parse; `42abc` is
     /// not a number). Replaces `from_chars` so `wchar_t` works and the lexer
@@ -142,79 +92,108 @@ namespace reopts {
     using Token  = BasicToken<char>;
     using WToken = BasicToken<wchar_t>;
 
-    namespace detail {
-        template <typename Char>
-        static constexpr BasicToken<Char> lex_attached(
-            std::basic_string_view<Char> raw,
-            std::basic_string_view<Char> names,
-            std::basic_string_view<Char> value
-        ) {
-            if (names.empty()) {
-                return BasicToken<Char>::error(raw);
-            }
-            return BasicToken<Char>{BasicToken<Char>::Kind::NamedParam, names, value, true};
+    // Short-string primitives: config values (prefixes, separator) are
+    // runtime-known but almost always 1-2 chars; the generic
+    // `starts_with(view)`/`find(char)` lower to libc memcmp/memchr whose
+    // AVX2 setup + vzeroupper penalties dominate on tiny strings (profiled
+    // ~15% of parse cycles). Manual loops are faster here and stay
+    // constexpr. Correct for arbitrary lengths.
+    template <typename Char>
+    static constexpr bool starts_with_at(
+        std::basic_string_view<Char> s, std::basic_string_view<Char> prefix
+    ) {
+        if (s.size() < prefix.size()) {
+            return false;
         }
-
-        template <typename Char>
-        static constexpr BasicToken<Char> lex_bare(
-            std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
-        ) {
-            auto sep_pos = arg.find(cfg.param_value_separator);
-            if (sep_pos == std::basic_string_view<Char>::npos) {
-                return BasicToken<Char>::positional(arg);
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            if (s[i] != prefix[i]) {
+                return false;
             }
-            return lex_attached(arg, arg.substr(0, sep_pos), arg.substr(sep_pos + 1));
         }
+        return true;
+    }
 
-        template <typename Char>
-        static constexpr BasicToken<Char> lex_long(
-            std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
-        ) {
-            std::basic_string_view<Char> name = arg.substr(cfg.long_prefix.size());
-            if (name.empty()) {
-                return BasicToken<Char>::error(arg);
+    template <typename Char>
+    static constexpr std::size_t find_char(std::basic_string_view<Char> s, Char c) {
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == c) {
+                return i;
             }
-            auto sep_pos = name.find(cfg.param_value_separator);
-            if (sep_pos == std::basic_string_view<Char>::npos) {
-                return BasicToken<Char>{
-                    BasicToken<Char>::Kind::NamedParam, name, {}, false};
-            }
-            return lex_attached(arg, name.substr(0, sep_pos), name.substr(sep_pos + 1));
         }
+        return std::basic_string_view<Char>::npos;
+    }
 
-        template <typename Char>
-        static constexpr BasicToken<Char> lex_short(
-            std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
-        ) {
-            if (!arg.starts_with(cfg.short_prefix)) {
-                return BasicToken<Char>::positional(arg);
-            }
-            std::basic_string_view<Char> rest = arg.substr(1);
-            if (rest.empty()) {
-                return BasicToken<Char>::positional(arg);
-            }
-            if (rest.size() == 1) {
-                return BasicToken<Char>{
-                    BasicToken<Char>::Kind::ShortNamedParam, rest, {}, false};
-            }
-            auto sep_pos = rest.find(cfg.param_value_separator);
-            if (sep_pos == std::basic_string_view<Char>::npos) {
-                return BasicToken<Char>{
-                    BasicToken<Char>::Kind::LikelyClusteredShortParam, rest, {}, false};
-            }
-            std::basic_string_view<Char> names = rest.substr(0, sep_pos);
-            std::basic_string_view<Char> value = rest.substr(sep_pos + 1);
-            if (names.empty()) {
-                return BasicToken<Char>::error(arg);
-            }
-            if (names.size() == 1) {
-                return BasicToken<Char>{
-                    BasicToken<Char>::Kind::ShortNamedParam, names, value, true};
-            }
+    template <typename Char>
+    static constexpr BasicToken<Char> lex_attached(
+        std::basic_string_view<Char> raw,
+        std::basic_string_view<Char> names,
+        std::basic_string_view<Char> value
+    ) {
+        if (names.empty()) {
+            return BasicToken<Char>::error(raw);
+        }
+        return BasicToken<Char>{BasicToken<Char>::Kind::NamedParam, names, value, true};
+    }
+
+    template <typename Char>
+    static constexpr BasicToken<Char> lex_bare(
+        std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
+    ) {
+        auto sep_pos = find_char(arg, cfg.param_value_separator);
+        if (sep_pos == std::basic_string_view<Char>::npos) {
+            return BasicToken<Char>::positional(arg);
+        }
+        return lex_attached(arg, arg.substr(0, sep_pos), arg.substr(sep_pos + 1));
+    }
+
+    template <typename Char>
+    static constexpr BasicToken<Char> lex_long(
+        std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
+    ) {
+        std::basic_string_view<Char> name = arg.substr(cfg.long_prefix.size());
+        if (name.empty()) {
+            return BasicToken<Char>::error(arg);
+        }
+        auto sep_pos = find_char(name, cfg.param_value_separator);
+        if (sep_pos == std::basic_string_view<Char>::npos) {
             return BasicToken<Char>{
-                BasicToken<Char>::Kind::LikelyClusteredShortParam, names, value, true};
+                BasicToken<Char>::Kind::NamedParam, name, {}, false};
         }
-    } // namespace detail
+        return lex_attached(arg, name.substr(0, sep_pos), name.substr(sep_pos + 1));
+    }
+
+    template <typename Char>
+    static constexpr BasicToken<Char> lex_short(
+        std::basic_string_view<Char> arg, BasicLexerConfig<Char> cfg
+    ) {
+        if (!arg.starts_with(cfg.short_prefix)) {
+            return BasicToken<Char>::positional(arg);
+        }
+        std::basic_string_view<Char> rest = arg.substr(1);
+        if (rest.empty()) {
+            return BasicToken<Char>::positional(arg);
+        }
+        if (rest.size() == 1) {
+            return BasicToken<Char>{
+                BasicToken<Char>::Kind::ShortNamedParam, rest, {}, false};
+        }
+        auto sep_pos = find_char(rest, cfg.param_value_separator);
+        if (sep_pos == std::basic_string_view<Char>::npos) {
+            return BasicToken<Char>{
+                BasicToken<Char>::Kind::LikelyClusteredShortParam, rest, {}, false};
+        }
+        std::basic_string_view<Char> names = rest.substr(0, sep_pos);
+        std::basic_string_view<Char> value = rest.substr(sep_pos + 1);
+        if (names.empty()) {
+            return BasicToken<Char>::error(arg);
+        }
+        if (names.size() == 1) {
+            return BasicToken<Char>{
+                BasicToken<Char>::Kind::ShortNamedParam, names, value, true};
+        }
+        return BasicToken<Char>{
+            BasicToken<Char>::Kind::LikelyClusteredShortParam, names, value, true};
+    }
 
     /// Shared classifier: pure function of one argv element + config.
     /// Used by both the argv-span lexer and the raw-cmdline lexer.
@@ -232,7 +211,8 @@ namespace reopts {
         if (is_number_str(arg)) {
             return BasicToken<Char>::positional(arg);
         }
-        bool const long_hit  = !cfg.long_prefix.empty() && arg.starts_with(cfg.long_prefix);
+        bool const long_hit =
+            !cfg.long_prefix.empty() && starts_with_at(arg, cfg.long_prefix);
         bool const short_hit = cfg.short_prefix != Char{} && arg.starts_with(cfg.short_prefix);
         if (!long_hit && !short_hit) {
             return BasicToken<Char>::positional(arg);
@@ -569,16 +549,14 @@ namespace reopts {
     using CmdlineLexer  = BasicCmdlineLexer<char>;
     using WCmdlineLexer = BasicCmdlineLexer<wchar_t>;
 
-    namespace detail {
-        struct LexerCheckConfig {
-            static constexpr LexerConfig options{
-                .long_prefix           = "--",
-                .short_prefix          = '-',
-                .param_value_separator = '=',
-                .trailing_delimiter    = "--",
-            };
+    struct LexerCheckConfig {
+        static constexpr LexerConfig options{
+            .long_prefix           = "--",
+            .short_prefix          = '-',
+            .param_value_separator = '=',
+            .trailing_delimiter    = "--",
         };
-    } // namespace detail
+    };
 
     static_assert(std::input_or_output_iterator<Lexer::iterator>);
     static_assert(std::sentinel_for<std::default_sentinel_t, Lexer::iterator>);
@@ -586,4 +564,4 @@ namespace reopts {
     static_assert(std::input_or_output_iterator<WLexer::iterator>);
     static_assert(std::ranges::input_range<WLexer>);
 
-} // namespace reopts
+} // namespace reopts::detail

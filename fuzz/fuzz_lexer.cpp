@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include <reopts/lexer.hpp>
+#include <reopts/detail/lexer.hpp>
 
 namespace {
 
@@ -22,7 +22,7 @@ template <typename Char>
 void check_span_lexer(
     std::vector<std::basic_string<Char>> const& storage, reopts::BasicLexerConfig<Char> cfg
 ) {
-    using Lexer = reopts::BasicLexer<Char>;
+    using Lexer = reopts::detail::BasicLexer<Char>;
     std::vector<Char const*> ptrs;
     ptrs.reserve(storage.size());
     for (auto const& s : storage) {
@@ -130,7 +130,7 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
         for (auto const& s : storage) {
             ptrs.push_back(s.c_str());
         }
-        reopts::BasicLexer<char> lx{{ptrs.data(), ptrs.size()}, gnu};
+        reopts::detail::BasicLexer<char> lx{{ptrs.data(), ptrs.size()}, gnu};
         for (auto const& t : lx) {
             kn.push_back(static_cast<int>(t.kind));
         }
@@ -140,7 +140,7 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
         for (auto const& s : wstorage) {
             ptrs.push_back(s.c_str());
         }
-        reopts::BasicLexer<wchar_t> lx{{ptrs.data(), ptrs.size()}, wgnu};
+        reopts::detail::BasicLexer<wchar_t> lx{{ptrs.data(), ptrs.size()}, wgnu};
         for (auto const& t : lx) {
             kw.push_back(static_cast<int>(t.kind));
         }

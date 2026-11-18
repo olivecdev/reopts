@@ -2,7 +2,7 @@
 #include <initializer_list>
 #include <ostream>
 #include <ranges>
-#include <reopts/lexer.hpp>
+#include <reopts/detail/lexer.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -10,7 +10,7 @@
 
 namespace {
     using reopts::BasicLexerConfig;
-    using reopts::Token;
+    using reopts::detail::Token;
 
     template <typename C>
     static constexpr BasicLexerConfig<C> gnu_cfg() {
@@ -238,7 +238,7 @@ namespace {
     std::vector<Got> collect(std::initializer_list<char const*> argv) {
         std::vector<char const*>     storage{argv};
         std::span<char const* const> span{storage.data(), storage.size()};
-        reopts::BasicLexer<char>     lexer{span, Style::template lexer_config<char>()};
+        reopts::detail::BasicLexer<char>     lexer{span, Style::template lexer_config<char>()};
         std::vector<Got>             out;
         for (auto const& tok : lexer) {
             out.push_back(Got{tok.kind, tok.name, tok.value, tok.has_value});
@@ -284,7 +284,7 @@ int main() {
                 ""
         }) == V{Got{K::Positional, "", ""}}
         );
-        reopts::BasicLexer<char> lexer{
+        reopts::detail::BasicLexer<char> lexer{
             std::span<char const* const>{}, GnuStyle::lexer_config<char>()};
         expect(lexer.begin() == std::default_sentinel);
     };
@@ -955,7 +955,7 @@ int main() {
         // Single trailing option terminates cleanly at end-of-range.
         {
             char const*             argv[] = {"--flag"};
-            reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             auto                    it = lexer.begin();
             expect(it != std::default_sentinel);
             ++it;
@@ -963,7 +963,7 @@ int main() {
         }
         {
             char const*             argv[] = {"-abc"};
-            reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             expect(std::ranges::distance(lexer) == 1);
         }
         // Swallowed delimiter at end yields no tokens, not a dangling token.
@@ -982,9 +982,9 @@ int main() {
         static_assert(!NoTrailingStyle::lexer_config<char>().allow_trailing_args());
         static_assert(!NoShortStyle::lexer_config<char>().allow_short_names());
         static_assert(NoSepStyle::lexer_config<char>().allow_trailing_args());
-        expect(reopts::is_sv_single_char(std::string_view{"--"}, '-') == false);
-        expect(reopts::is_sv_single_char(std::string_view{"-"}, '-') == true);
-        expect(reopts::is_sv_single_char(std::string_view{""}, '-') == false);
+        expect(reopts::detail::is_sv_single_char(std::string_view{"--"}, '-') == false);
+        expect(reopts::detail::is_sv_single_char(std::string_view{"-"}, '-') == true);
+        expect(reopts::detail::is_sv_single_char(std::string_view{""}, '-') == false);
     };
 
     "token_factories"_test = [] {
@@ -1008,13 +1008,13 @@ int main() {
         // Empty range: begin == end.
         {
             std::span<char const* const> empty;
-            reopts::BasicLexer<char>      lexer{empty, GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char>      lexer{empty, GnuStyle::lexer_config<char>()};
             expect(lexer.begin() == std::default_sentinel);
         }
         // Single-pass: dereference, arrow, pre- and post-increment.
         {
             char const*             argv[] = {"--name=foo", "pos"};
-            reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             auto                    it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::NamedParam);
@@ -1030,7 +1030,7 @@ int main() {
         // No lookahead: two argv always yield two tokens, the parser joins them.
         {
             char const*             argv[] = {"--name", "foo"};
-            reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             auto                    it = lexer.begin();
             expect(it->kind == K::NamedParam);
             expect(it->name == std::string_view{"name"});
@@ -1045,7 +1045,7 @@ int main() {
         // Range-for is repeatable: a fresh begin() re-lexes from scratch.
         {
             char const*             argv[] = {"-abc", "--flag"};
-            reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             std::size_t             n1 = 0, n2 = 0;
             for ([[maybe_unused]]
                  auto const& tok : lexer) {
@@ -1066,10 +1066,10 @@ int main() {
     };
 
     "wide_and_cmdline"_test = [] {
-        using reopts::BasicCmdlineLexer;
-        using reopts::BasicLexer;
-        using reopts::BasicWinArgvView;
-        using reopts::WToken;
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicLexer;
+        using reopts::detail::BasicWinArgvView;
+        using reopts::detail::WToken;
         using WC = wchar_t;
 
         // wargv span path (wmain style): zero-copy, same rules as narrow.
@@ -1108,7 +1108,7 @@ int main() {
         }
         // Narrow raw path works too.
         {
-            reopts::CmdlineLexer lexer{
+            reopts::detail::CmdlineLexer lexer{
                 std::string_view{"--name=foo bar"}, GnuStyle::lexer_config<char>()};
             expect(std::ranges::distance(lexer) == 2);
         }
@@ -1116,16 +1116,16 @@ int main() {
 
     "ranges_concepts"_test = [] {
         static_assert(reopts::CliStyle<GnuStyle, char>);
-        static_assert(std::input_or_output_iterator<reopts::BasicLexer<char>::iterator>);
+        static_assert(std::input_or_output_iterator<reopts::detail::BasicLexer<char>::iterator>);
         static_assert(
-            std::sentinel_for<std::default_sentinel_t, reopts::BasicLexer<char>::iterator>
+            std::sentinel_for<std::default_sentinel_t, reopts::detail::BasicLexer<char>::iterator>
         );
-        static_assert(std::ranges::input_range<reopts::BasicLexer<char>>);
-        static_assert(!std::ranges::forward_range<reopts::BasicLexer<char>>);
+        static_assert(std::ranges::input_range<reopts::detail::BasicLexer<char>>);
+        static_assert(!std::ranges::forward_range<reopts::detail::BasicLexer<char>>);
 
         // Generic algorithms work over the single-pass range.
         char const*             argv[] = {"--a=1", "--b=2"};
-        reopts::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+        reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
         expect(std::ranges::distance(lexer) == 2);
     };
 

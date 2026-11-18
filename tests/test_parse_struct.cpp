@@ -193,7 +193,7 @@ namespace {
     std::expected<Struct, reopts::ParseError> parse(std::initializer_list<char const*> argv) {
         std::vector<char const*>     storage{argv};
         std::span<char const* const> span{storage.data(), storage.size()};
-        return reopts::parse_struct<Struct>(span);
+        return reopts::detail::parse_struct<Struct>(span);
     }
 } // namespace
 
@@ -484,7 +484,7 @@ int main() {
     };
 
     "flag_cmdline_raw"_test = [] {
-        auto res = reopts::parse_cmdline<FlagArgs>(std::string_view{"--input=a --sync"});
+        auto res = reopts::detail::parse_cmdline<FlagArgs>(std::string_view{"--input=a --sync"});
         expect(res.has_value());
         expect(res->sync == true);
         expect(res->input == "a");
@@ -793,14 +793,14 @@ int main() {
 
     "span_cmdline_no_capture"_test = [] {
         // No argv to borrow from: the remainder stays an error, loudly.
-        auto res = reopts::parse_cmdline<TrailArgs>(std::string_view{"--mode=x -- a b"});
+        auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode=x -- a b"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
         expect(res.error().argv == "a");
     };
 
     "span_cmdline_empty_ok"_test = [] {
-        auto res = reopts::parse_cmdline<TrailArgs>(std::string_view{"--mode=x"});
+        auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode=x"});
         expect(res.has_value());
         expect(res->rest.empty());
     };
@@ -810,12 +810,12 @@ int main() {
         char const*                  argv[] = {"--input=hello", "--count=42"};
         std::span<char const* const> span{argv, 2};
         // Warm up one-time static init outside the counting window.
-        auto                         warm = reopts::parse_struct<ViewArgs>(span);
+        auto                         warm = reopts::detail::parse_struct<ViewArgs>(span);
         expect(warm.has_value());
 
         g_count_allocs = true;
         g_alloc_count  = 0;
-        auto res       = reopts::parse_struct<ViewArgs>(span);
+        auto res       = reopts::detail::parse_struct<ViewArgs>(span);
         g_count_allocs = false;
 
         expect(res.has_value());
@@ -829,14 +829,14 @@ int main() {
         {
             wchar_t const*             wargv[] = {L"--input-path=data.csv", L"--count=42"};
             std::span<wchar_t const* const> span{wargv, 2};
-            auto res = reopts::parse_struct<WServerArgs>(span);
+            auto res = reopts::detail::parse_struct<WServerArgs>(span);
             expect(res.has_value());
             expect(res->input_path == L"data.csv");
             expect(res->count == 42);
         }
         // Spaced wide values, including a quoted space (grouping quotes stripped).
         {
-            auto res = reopts::parse_cmdline<WServerArgs>(
+            auto res = reopts::detail::parse_cmdline<WServerArgs>(
                 std::wstring_view{L"--input-path \"my data.csv\" --count=7"});
             expect(res.has_value());
             expect(res->input_path == L"my data.csv");
@@ -846,7 +846,7 @@ int main() {
         {
             wchar_t const*             wargv[] = {L"--input-path=a", L"--bogus=x"};
             std::span<wchar_t const* const> span{wargv, 2};
-            auto res = reopts::parse_struct<WServerArgs>(span);
+            auto res = reopts::detail::parse_struct<WServerArgs>(span);
             expect(!res.has_value());
             expect(res.error().code == reopts::ParseErrc::InvalidParam);
             expect(res.error().argv == L"bogus");
@@ -855,7 +855,7 @@ int main() {
         {
             wchar_t const*                  wargv[] = {L"--sync", L"--input=a"};
             std::span<wchar_t const* const> span{wargv, 2};
-            auto res = reopts::parse_struct<WFlagArgs>(span);
+            auto res = reopts::detail::parse_struct<WFlagArgs>(span);
             expect(res.has_value());
             expect(res->sync == true);
             expect(res->input == L"a");
@@ -864,7 +864,7 @@ int main() {
         {
             wchar_t const*                  wargv[] = {L"--no-sync", L"--input=a"};
             std::span<wchar_t const* const> span{wargv, 2};
-            auto res = reopts::parse_struct<WFlagArgs>(span);
+            auto res = reopts::detail::parse_struct<WFlagArgs>(span);
             expect(res.has_value());
             expect(res->sync == false);
             expect(res->input == L"a");
@@ -873,7 +873,7 @@ int main() {
         {
             wchar_t const* wargv[] = {L"--include=a", L"--include=b", L"--input=c"};
             std::span<wchar_t const* const> span{wargv, 3};
-            auto res = reopts::parse_struct<WMultiArgs>(span);
+            auto res = reopts::detail::parse_struct<WMultiArgs>(span);
             expect(res.has_value());
             expect(res->include == std::vector<std::wstring>{L"a", L"b"});
             expect(res->input == L"c");
@@ -882,7 +882,7 @@ int main() {
         {
             wchar_t const* wargv[] = {L"--include=a", L"--include", L"b", L"--input=c"};
             std::span<wchar_t const* const> span{wargv, 4};
-            auto res = reopts::parse_struct<WViewVecArgs>(span);
+            auto res = reopts::detail::parse_struct<WViewVecArgs>(span);
             expect(res.has_value());
             expect(res->include == std::vector<std::wstring_view>{L"a", L"b"});
             expect(res->input == L"c");
@@ -891,7 +891,7 @@ int main() {
         {
             wchar_t const* wargv[] = {L"-v", L"-o", L"out", L"--input=x"};
             std::span<wchar_t const* const> span{wargv, 4};
-            auto res = reopts::parse_struct<WShortArgs>(span);
+            auto res = reopts::detail::parse_struct<WShortArgs>(span);
             expect(res.has_value());
             expect(res->verbose == true);
             expect(res->output == L"out");
@@ -901,7 +901,7 @@ int main() {
         {
             wchar_t const* wargv[] = {L"-vo", L"out", L"--input=x"};
             std::span<wchar_t const* const> span{wargv, 3};
-            auto res = reopts::parse_struct<WShortArgs>(span);
+            auto res = reopts::detail::parse_struct<WShortArgs>(span);
             expect(res.has_value());
             expect(res->verbose == true);
             expect(res->output == L"out");
@@ -911,7 +911,7 @@ int main() {
             using namespace std::chrono;
             wchar_t const*                  wargv[] = {L"--date=2026-11-18", L"--input=a"};
             std::span<wchar_t const* const> span{wargv, 2};
-            auto res = reopts::parse_struct<WDateArgs>(span);
+            auto res = reopts::detail::parse_struct<WDateArgs>(span);
             expect(res.has_value());
             expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
         }
@@ -919,7 +919,7 @@ int main() {
         {
             wchar_t const* wargv[] = {L"--input=a", L"--", L"x"};
             std::span<wchar_t const* const> span{wargv, 3};
-            auto res = reopts::parse_struct<WTrailArgs>(span);
+            auto res = reopts::detail::parse_struct<WTrailArgs>(span);
             expect(res.has_value());
             expect(res->input == L"a");
             expect(res->rest.size() == 1ul);

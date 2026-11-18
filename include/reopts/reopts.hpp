@@ -16,9 +16,14 @@
 //   SPDX-License-Identifier: Apache-2.0
 //
 
-// Umbrella facade for the full API: the lexer (Token, Lexer, styles) and the
-// parser (parse_value, ParamSpec, parse_struct). Include the individual
-// headers directly for a smaller surface.
-#include "reopts/lexer.hpp"
+// Umbrella facade for the full public API: `parse()` into `Parsed<T>`
+// (prog stripping + shape dispatch), annotations (user vocabulary), styles
+// (config, concepts, `GNUStyle`) with `parse_value` and errors, and help
+// rendering. The engine underneath (`detail::parse_struct` et al.) is
+// internal. Include the individual headers directly for a smaller surface.
+// `detail/` headers are internal and unstable: never include them directly.
+#include "reopts/annotations.hpp"
+#include "reopts/style.hpp"
 #include "reopts/parser.hpp"
+#include "reopts/chrono.hpp"
 #include "reopts/help.hpp"

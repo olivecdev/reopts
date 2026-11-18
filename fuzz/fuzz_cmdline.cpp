@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include <reopts/lexer.hpp>
+#include <reopts/detail/lexer.hpp>
 
 namespace {
 
@@ -43,7 +43,7 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
 
     // 1. Splitter terminates and covers input in order.
     std::vector<std::string_view> parts;
-    for (auto p : reopts::BasicWinArgvView<char>{cmd}) {
+    for (auto p : reopts::detail::BasicWinArgvView<char>{cmd}) {
         if (p.data() < cmd.data() || p.data() + p.size() > cmd.data() + cmd.size()) {
             fail("split part outside cmdline");
         }
@@ -59,8 +59,8 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
     for (auto const& s : owned) {
         ptrs.push_back(s.c_str());
     }
-    reopts::BasicLexer<char>        span_lx{{ptrs.data(), ptrs.size()}, gnu};
-    reopts::BasicCmdlineLexer<char> raw_lx{cmd, gnu};
+    reopts::detail::BasicLexer<char>        span_lx{{ptrs.data(), ptrs.size()}, gnu};
+    reopts::detail::BasicCmdlineLexer<char> raw_lx{cmd, gnu};
     auto                            it1 = span_lx.begin();
     auto                            it2 = raw_lx.begin();
     for (;;) {
@@ -92,7 +92,7 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
     for (auto const& t : raw_lx) {
         kn.push_back(static_cast<int>(t.kind));
     }
-    reopts::BasicCmdlineLexer<wchar_t> wraw{
+    reopts::detail::BasicCmdlineLexer<wchar_t> wraw{
         std::wstring_view{wcmd.data(), wcmd.size()}, wgnu};
     for (auto const& t : wraw) {
         kw.push_back(static_cast<int>(t.kind));

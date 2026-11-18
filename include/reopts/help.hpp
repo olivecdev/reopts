@@ -22,6 +22,7 @@
 // `wchar_t` CLIs: CLI names are ASCII by construction, and help-output
 // encoding is the application's decision, not the parser's.
 
+#include "reopts/detail/reflection.hpp"
 #include "reopts/parser.hpp"
 
 #include <string>

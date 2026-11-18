@@ -28,6 +28,7 @@
             gdb
             gcc16
             git
+            linuxPackages.perf # Hardware counters (perf stat/record)
             ninja
             nixfmt
           ];
