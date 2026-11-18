@@ -1,17 +1,5 @@
 #pragma once
 
-//
-//                                                             ░██
-//                                                             ░██
-//                ░██░████  ░███████   ░███████  ░████████  ░████████  ░███████
-// ░█████  ░█████ ░███     ░██    ░██ ░██    ░██ ░██    ░██    ░██    ░██
-//                ░██      ░█████████ ░██    ░██ ░██    ░██    ░██     ░███████
-//                ░██      ░██        ░██    ░██ ░███   ░██    ░██           ░██
-//                ░██       ░███████   ░███████  ░██░█████      ░████  ░███████
-//                                               ░██
-//                                               ░██
-//
-
 //   SPDX-FileCopyrightText: 2026 Carlos Nihelton <cn@olivec.dev>
 //   SPDX-License-Identifier: Apache-2.0
 //
@@ -29,6 +17,7 @@
 #include <optional>
 #include <ranges>
 #include <spanstream>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -46,13 +35,17 @@ namespace reopts {
         TrailingArgsNotSupported,
     };
 
-    struct ParseError {
-        ParseErrc        code;
-        std::string_view argv;
+    template <typename Char>
+    struct BasicParseError {
+        ParseErrc                    code;
+        std::basic_string_view<Char> argv;
 
-        explicit ParseError(ParseErrc c, std::string_view argument = "") :
+        explicit BasicParseError(ParseErrc c, std::basic_string_view<Char> argument = {}) :
             code(c), argv(argument) {}
     };
+
+    using ParseError  = BasicParseError<char>;
+    using WParseError = BasicParseError<wchar_t>;
 
     template <typename T>
     struct is_vector : std::false_type {};
@@ -73,9 +66,59 @@ namespace reopts {
         } -> std::same_as<std::from_chars_result>;
     };
 
-    template <typename T>
-    constexpr std::expected<T, ParseErrc> parse_value(std::string_view str) {
-        // Handle empty str first, only acceptable for optional types, otherwise return an error.
+    namespace detail {
+        /// ASCII-only equality between a narrow spec name and a (possibly
+        /// wide) token. CLI names derive from C++ identifiers, so they are
+        /// ASCII by construction; this keeps wide matching zero-alloc with no
+        /// transcoding tables and no wide immortal storage.
+        template <typename Char>
+        static constexpr bool ascii_equal(
+            std::string_view sv, std::basic_string_view<Char> wide
+        ) {
+            if (sv.size() != wide.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < sv.size(); ++i) {
+                if (static_cast<Char>(sv[i]) != wide[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        template <typename Char>
+        static constexpr bool ascii_equal_cstr(
+            char const* narrow, std::basic_string_view<Char> wide
+        ) {
+            return ascii_equal(std::string_view{narrow}, wide);
+        }
+
+        /// Copy ASCII-only wide text into a narrow stack buffer (no heap).
+        /// Returns false when any char is non-ASCII or the buffer is too small.
+        template <typename Char, std::size_t N>
+        static constexpr bool narrow_copy(
+            std::basic_string_view<Char> src, char (&dst)[N], std::size_t& out_len
+        ) {
+            if (src.size() >= N) {
+                return false;
+            }
+            for (std::size_t i = 0; i < src.size(); ++i) {
+                if (src[i] > static_cast<Char>(127)) {
+                    return false;
+                }
+                dst[i] = static_cast<char>(src[i]);
+            }
+            out_len = src.size();
+            return true;
+        }
+    } // namespace detail
+
+    /// Generic value parser over `basic_string_view<C>`. Narrow (`char`)
+    /// uses `from_chars` directly; wide (`wchar_t`) transcodes ASCII through
+    /// a stack buffer (no heap) and reuses the narrow path for arithmetic,
+    /// while string-like/bool/enum compare natively.
+    template <typename T, typename Char>
+    constexpr std::expected<T, ParseErrc> parse_value(std::basic_string_view<Char> str) {
         if (str.empty()) {
             if constexpr (is_optional<T>::value) {
                 return std::nullopt;
@@ -83,32 +126,59 @@ namespace reopts {
                 return std::unexpected(ParseErrc::EmptyValue);
             }
         }
-        // Transparent conversion for std::string and std::string_view types.
-        if constexpr (std::is_same_v<T, std::string_view>) {
+        // Transparent borrow for the matching view type.
+        if constexpr (std::is_same_v<T, std::basic_string_view<Char>>) {
             return str;
-        } else if constexpr (std::is_constructible_v<T, std::string_view>) {
+        } else if constexpr (std::is_constructible_v<T, std::basic_string_view<Char>>) {
             return T{str};
-        }
-        // Even if T is std::optional, a non-empty string should be parsed into the underlying type.
-        else if constexpr (parseable_from_chars<T>) {
-            T value{};
-            auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
-            if (ec == std::errc{} && ptr == str.data() + str.size()) {
-                return value;
+        } else if constexpr (std::is_same_v<T, bool>) {
+            auto eq = [](std::basic_string_view<Char> a, char const* b) constexpr {
+                return detail::ascii_equal_cstr(b, a);
+            };
+            if (eq(str, "true") || eq(str, "1") || eq(str, "yes") || eq(str, "on") || eq(str, "y")) {
+                return true;
+            } else if (
+                eq(str, "false") || eq(str, "0") || eq(str, "no") || eq(str, "off") ||
+                eq(str, "n")) {
+                return false;
             } else {
                 return std::unexpected(ParseErrc::InvalidFormat);
             }
-        } else if constexpr (std::is_enum_v<T>) { // Enums
+        } else if constexpr (parseable_from_chars<T>) {
+            if constexpr (std::is_same_v<Char, char>) {
+                T value{};
+                auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
+                if (ec == std::errc{} && ptr == str.data() + str.size()) {
+                    return value;
+                } else {
+                    return std::unexpected(ParseErrc::InvalidFormat);
+                }
+            } else {
+                // Wide arithmetic: ASCII-only stack transcode, then from_chars.
+                char        buf[64] = {};
+                std::size_t n       = 0;
+                if (!detail::narrow_copy(str, buf, n)) {
+                    return std::unexpected(ParseErrc::InvalidFormat);
+                }
+                T value{};
+                auto [ptr, ec] = std::from_chars(buf, buf + n, value);
+                if (ec == std::errc{} && ptr == buf + n) {
+                    return value;
+                } else {
+                    return std::unexpected(ParseErrc::InvalidFormat);
+                }
+            }
+        } else if constexpr (std::is_enum_v<T>) {
             template for (constexpr auto e :
                           std::define_static_array(std::meta::enumerators_of(^^T))) {
-                if (str == std::meta::identifier_of(e)) {
+                if (detail::ascii_equal(std::meta::identifier_of(e), str)) {
                     return [:e:];
                 }
             }
             return std::unexpected(ParseErrc::InvalidChoice);
         } else if constexpr (is_optional<T>::value) {
             using U  = typename T::value_type;
-            auto res = parse_value<U>(str);
+            auto res = parse_value<U, Char>(str);
             if (res) {
                 return res.value();
             } else {
@@ -119,45 +189,73 @@ namespace reopts {
         }
     }
 
+    // Narrow convenience: keeps `parse_value<T>("...")` working with literals.
+    template <typename T>
+    constexpr std::expected<T, ParseErrc> parse_value(std::string_view str) {
+        return parse_value<T, char>(str);
+    }
+
     template <typename T>
     concept is_chrono_parseable = requires(std::ispanstream& is, char const* fmt, T& value) {
         { std::chrono::from_stream(is, fmt, value) } -> std::same_as<std::istream&>;
     };
 
-    template <is_chrono_parseable T>
-    constexpr std::expected<T, ParseErrc> parse_value(std::string_view str, std::string_view fmt) {
-        T                value{};
-        std::ispanstream is(str);
-        std::chrono::from_stream(is, fmt.data(), value);
-        if (is.fail()) {
-            return std::unexpected(ParseErrc::InvalidFormat);
+    template <is_chrono_parseable T, typename Char>
+    constexpr std::expected<T, ParseErrc> parse_value(
+        std::basic_string_view<Char> str, std::basic_string_view<Char> fmt
+    ) {
+        if constexpr (std::is_same_v<Char, char>) {
+            T                value{};
+            std::ispanstream is(str);
+            std::chrono::from_stream(is, fmt.data(), value);
+            if (is.fail()) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            } else {
+                return value;
+            }
         } else {
-            return value;
+            // Wide chrono: ASCII-only stack transcode of both value and format.
+            char        sbuf[128] = {};
+            char        fbuf[64]  = {};
+            std::size_t sn = 0, fn = 0;
+            if (!detail::narrow_copy(str, sbuf, sn) || !detail::narrow_copy(fmt, fbuf, fn)) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            }
+            T                value{};
+            std::ispanstream is(std::string_view{sbuf, sn});
+            std::chrono::from_stream(is, fbuf, value);
+            if (is.fail()) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            } else {
+                return value;
+            }
         }
     }
 
-    template <>
-    constexpr std::expected<bool, ParseErrc> parse_value<bool>(std::string_view str) {
-        if (str == "true" || str == "1" || str == "yes" || str == "on" || str == "y") {
-            return true;
-        } else if (str == "false" || str == "0" || str == "no" || str == "off" || str == "n") {
-            return false;
-        } else {
-            return std::unexpected(ParseErrc::InvalidFormat);
+    /// GNU-style CLI: `--long`/`-s`, `=` separator, `--` trailing.
+    /// Models `CliStyle` for both `char` and `wchar_t` (narrow specs are
+    /// ASCII; wide tokens match via widening, still allocation-free).
+    struct GNUStyle {
+        template <typename Char>
+        static constexpr BasicLexerConfig<Char> lexer_config() {
+            if constexpr (std::is_same_v<Char, char>) {
+                return BasicLexerConfig<Char>{
+                    .long_prefix           = "--",
+                    .short_prefix          = '-',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = "--",
+                };
+            } else {
+                return BasicLexerConfig<Char>{
+                    .long_prefix           = L"--",
+                    .short_prefix          = L'-',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L"--",
+                };
+            }
         }
-    }
-
-    struct GNUParserStyle {
-        static constexpr ParserConfig options{
-            .long_prefix           = "--",
-            .short_prefix          = '-',
-            .param_value_separator = '=',
-            .trailing_delimiter    = "--",
-        };
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view identifier) {
-            // Manual loops: ranges::to<std::string> and std::tolower are not
-            // constant-evaluable, but this must run at compile time.
             std::string out;
             bool        first = true;
             for (auto word : identifier | detail::chunk_words) {
@@ -171,48 +269,57 @@ namespace reopts {
             }
             return out;
         }
+
+        static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view identifier) {
+            std::wstring out;
+            bool         first = true;
+            for (auto word : identifier | detail::chunk_words) {
+                if (!first) {
+                    out += L'-';
+                }
+                first = false;
+                for (wchar_t c : word) {
+                    out += (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+                }
+            }
+            return out;
+        }
     };
 
-    static_assert(ParserStyle<GNUParserStyle>);
+    static_assert(NamingStyle<GNUStyle, char>);
+    static_assert(NamingStyle<GNUStyle, wchar_t>);
+    static_assert(CliStyle<GNUStyle, char>);
+    static_assert(CliStyle<GNUStyle, wchar_t>);
 
     /// Annotations
-    /// Decorates a member with a Short name.
     struct Short {
         char name;
     };
 
-    /// Decores a member with alternate long names, useful for CLI/API migrations.
     struct Alternate {
         std::string_view name;
     };
 
-    /// Marks a member as a positional parameter, thus never matched by name.
     struct Positional {};
 
     static constexpr auto Pos = Positional{};
 
-    /// Marks a member as a counter, meaning it's value is incremented everytime the name is matched
-    /// in the command line arguments.
     struct Counter {};
 
     static constexpr auto Count = Counter{};
 
-    /// Returns true if the member contains a Positional annotation.
     consteval bool is_positional(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Positional).size() > 0;
     }
 
-    /// Returns true if the member contains a Counter annotation.
     consteval bool is_counter(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Counter).size() > 0;
     }
 
-    /// Returns true if the member contains a Short annotation
     consteval bool has_short_names(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Short).size() > 0;
     }
 
-    /// Returns true if the member contains an Alternate annotation
     consteval bool has_alt_names(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Alternate).size() > 0;
     }
@@ -223,28 +330,32 @@ namespace reopts {
         !std::is_same_v<T, std::span<std::string_view>> && !is_vector<T>::value;
 
     /// A description of a member for the runtime parser to evaluate.
-    /// `name` borrows from storage promoted by `std::define_static_string`,
-    /// which lives for the program lifetime (see detail::describe_params).
-    struct ParamSpec {
+    /// `name` borrows narrow immortal storage (CLI names are ASCII by
+    /// construction); wide tokens match via ASCII widening, so no wide
+    /// immortal storage is needed and matching stays allocation-free.
+    /// `func` is per-`Char` since it consumes `basic_string_view<Char>`.
+    template <typename Char>
+    struct BasicParamSpec {
         std::string_view            name;
         std::span<std::string_view> short_names;
         std::span<std::string_view> alt_names;
         bool                        is_required;
         bool                        is_counter;
-        ParseErrc (*func)(void* aggregate, std::string_view value) = nullptr;
+        ParseErrc (*func)(void* aggregate, std::basic_string_view<Char> value) = nullptr;
 
         constexpr bool is_positional() const {
             return name.empty() && short_names.empty() && alt_names.empty();
         }
     };
 
+    using ParamSpec  = BasicParamSpec<char>;
+    using WParamSpec = BasicParamSpec<wchar_t>;
+
     namespace detail {
-        /// Type-erased setter for one member; instantiated per member so the
-        /// splice sees a constant. Keeps ParamSpec.func a plain function pointer.
-        template <typename Struct, std::meta::info Member>
-        ParseErrc assign_named(void* aggregate, std::string_view value) {
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_named(void* aggregate, std::basic_string_view<Char> value) {
             using MemberType = typename[:type_of(Member):];
-            auto result      = parse_value<MemberType>(value);
+            auto result      = parse_value<MemberType, Char>(value);
             if (!result) {
                 return result.error();
             }
@@ -252,16 +363,12 @@ namespace reopts {
             return ParseErrc{};
         }
 
-        /// Bare-occurrence setter for Counter members: increments, ignoring
-        /// the value (the parse loop rejects any inline `=value` beforehand).
-        template <typename Struct, std::meta::info Member>
-        ParseErrc assign_counter(void* aggregate, std::string_view) {
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_counter(void* aggregate, std::basic_string_view<Char>) {
             ++(static_cast<Struct*>(aggregate)->[:Member:]);
             return ParseErrc{};
         }
 
-        /// Spells one member's CLI name into immortal static storage. The
-        /// explicit length keeps this independent of NUL-termination.
         template <typename Style, std::meta::info Member>
         consteval std::string_view cli_name_of() {
             constexpr std::string_view id = std::meta::identifier_of(Member);
@@ -271,23 +378,17 @@ namespace reopts {
             };
         }
 
-        /// Builds one member's spec. Positional members get an empty name
-        /// (see ParamSpec::is_positional); everything else is computed from
-        /// constants, so the whole table can live in static storage.
-        /// Counter members (integral type required, `bool` excluded since
-        /// `++bool` is ill-formed) get the incrementing setter and are never
-        /// required; combining Positional with Counter is rejected.
-        template <typename Struct, typename Style, std::meta::info Member>
-        consteval ParamSpec make_spec() {
+        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        consteval BasicParamSpec<Char> make_spec() {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool counter = is_counter(Member);
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
-                return ParamSpec{
+                return BasicParamSpec<Char>{
                     .name        = std::string_view{},
                     .is_required = is_required_member_v<MemberType>,
                     .is_counter  = false,
-                    .func        = &assign_named<Struct, Member>,
+                    .func        = &assign_named<Struct, Member, Char>,
                 };
             } else {
                 if constexpr (counter) {
@@ -296,11 +397,11 @@ namespace reopts {
                         "Counter members must have a non-bool integral type"
                     );
                 }
-                auto setter = &assign_named<Struct, Member>;
+                auto setter = &assign_named<Struct, Member, Char>;
                 if constexpr (counter) {
-                    setter = &assign_counter<Struct, Member>;
+                    setter = &assign_counter<Struct, Member, Char>;
                 }
-                return ParamSpec{
+                return BasicParamSpec<Char>{
                     .name        = cli_name_of<Style, Member>(),
                     .is_required = is_required_member_v<MemberType> && !counter,
                     .is_counter  = counter,
@@ -309,102 +410,85 @@ namespace reopts {
             }
         }
 
-        /// Builds one ParamSpec per non-static data member, as a fixed-size
-        /// array. Fully constant-evaluated: names borrow from immortal static
-        /// storage (see cli_name_of). Short/alternate names land with the
-        /// annotations part: spans stay empty for now.
-        template <typename Struct, typename Style>
+        template <typename Struct, typename Style, typename Char>
         consteval auto describe_params() {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
-            constexpr std::size_t    N = members.size();
-            std::array<ParamSpec, N> specs{};
-            std::size_t              i = 0;
+            constexpr std::size_t         N = members.size();
+            std::array<BasicParamSpec<Char>, N> specs{};
+            std::size_t                   i = 0;
             template for (constexpr auto member : members) {
-                specs[i++] = make_spec<Struct, Style, member>();
+                specs[i++] = make_spec<Struct, Style, member, Char>();
             }
             return specs;
         }
     } // namespace detail
 
-    /// Parses argv into Struct. Handles NamedParam tokens (inline
-    /// `--name=value` form, or spaced `--name value` by claiming a following
-    /// Positional token) and Positional tokens, which fill positional members
-    /// (annotated with `[[=Pos]]`) in declaration order. Counter members
-    /// (`[[=Count]]`, non-bool integral) increment per bare occurrence, never
-    /// claim a following value, and reject any inline `=value`. An explicit
-    /// inline separator (`--name=`) never claims: empty stays empty. A bare
-    /// `--name` with no claimable next fails in its setter (EmptyValue for
-    /// required members). Anything else (shorts, clusters, malformed) is
-    /// InvalidParam for now.
-    ///
-    /// Zero heap allocation on the success path for non-owning member types:
-    /// specs are static, tokens borrow argv, matched flags live on the stack.
-    /// Errors borrow the offending argv element too (`ParseError::argv`).
-    /// Only owning members (`std::string`, `std::vector`) may allocate, by
-    /// the caller's choice of member types.
-    template <typename Struct, ParserStyle StyleT = GNUParserStyle>
-    std::expected<Struct, ParseError> parse_struct(std::span<char const* const> args) {
-        static constexpr auto specs = detail::describe_params<Struct, StyleT>();
-        if (args.empty()) {
-            return std::expected<Struct, ParseError>(std::unexpect, ParseErrc::NoArguments, "");
+    template <typename Struct, typename Style, typename Char, typename Lex>
+    std::expected<Struct, BasicParseError<Char>> parse_struct_impl(
+        Lex lexer, std::size_t arg_count
+    ) {
+        static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+        if (arg_count == 0) {
+            return std::expected<Struct, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
+            );
         }
 
-        Struct                         result{};
-        std::array<bool, specs.size()> seen{};
-        Lexer<StyleT>                  lexer(args);
+        Struct                              result{};
+        std::array<bool, specs.size()>      seen{};
         for (auto it = lexer.begin(); it != lexer.end(); ++it) {
-            // Copy: claiming a spaced value advances `it`, which would
-            // invalidate a reference into it.
-            Token            token = *it;
-            std::string_view value = token.value;
-            if (token.kind == Token::Kind::NamedParam) {
+            BasicToken<Char>            token = *it;
+            std::basic_string_view<Char> value = token.value;
+            if (token.kind == BasicToken<Char>::Kind::NamedParam) {
                 auto spec = std::ranges::find_if(specs, [&](auto const& s) {
-                    return !s.is_positional() &&
-                           (s.name == token.name ||
-                            std::ranges::find(s.alt_names, token.name) != s.alt_names.end());
+                    if (s.is_positional()) {
+                        return false;
+                    }
+                    if (detail::ascii_equal(s.name, token.name)) {
+                        return true;
+                    }
+                    return std::ranges::any_of(s.alt_names, [&](std::string_view alt) {
+                        return detail::ascii_equal(alt, token.name);
+                    });
                 });
                 if (spec == specs.end()) {
-                    return std::expected<Struct, ParseError>(
+                    return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, ParseErrc::InvalidParam, token.name
                     );
                 }
                 if (spec->is_counter) {
-                    // Counters take no value: a bare occurrence increments,
-                    // an inline `=value` (even empty) is rejected, and a
-                    // following Positional is never claimed as a value.
                     if (token.has_value) {
-                        return std::expected<Struct, ParseError>(
+                        return std::expected<Struct, BasicParseError<Char>>(
                             std::unexpect, ParseErrc::InvalidFormat, token.name
                         );
                     }
                     if (auto errc = spec->func(&result, value); errc != ParseErrc{}) {
-                        return std::expected<Struct, ParseError>(std::unexpect, errc, token.name);
+                        return std::expected<Struct, BasicParseError<Char>>(
+                            std::unexpect, errc, token.name
+                        );
                     }
-                    seen[static_cast<std::size_t>(spec - specs.begin())] = true; // Mark as matched.
+                    seen[static_cast<std::size_t>(spec - specs.begin())] = true;
                     continue;
                 }
                 if (!token.has_value) {
-                    // No inline separator: claim the next token as the value,
-                    // but only when it is a Positional. Another option (or end
-                    // of input) leaves the value empty for the setter to reject.
-                    // Peeking is safe: the iterator owns all its state by value,
-                    // so advancing the copy leaves `it` undisturbed.
                     auto nxt = it;
                     ++nxt;
-                    if (nxt != lexer.end() && nxt->kind == Token::Kind::Positional) {
+                    if (nxt != lexer.end() && nxt->kind == BasicToken<Char>::Kind::Positional) {
                         ++it;
                         value = it->value;
                     }
                 }
                 if (auto errc = spec->func(&result, value); errc != ParseErrc{}) {
-                    return std::expected<Struct, ParseError>(std::unexpect, errc, token.name);
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, errc, token.name
+                    );
                 }
-                seen[static_cast<std::size_t>(spec - specs.begin())] = true; // Mark as matched.
+                seen[static_cast<std::size_t>(spec - specs.begin())] = true;
                 continue;
             }
-            if (token.kind == Token::Kind::Positional) {
+            if (token.kind == BasicToken<Char>::Kind::Positional) {
                 std::size_t idx = specs.size();
                 for (std::size_t i = 0; i < specs.size(); ++i) {
                     if (specs[i].is_positional() && !seen[i]) {
@@ -413,29 +497,68 @@ namespace reopts {
                     }
                 }
                 if (idx == specs.size()) {
-                    return std::expected<Struct, ParseError>(
+                    return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, ParseErrc::TrailingArgsNotSupported, token.value
                     );
                 }
                 if (auto errc = specs[idx].func(&result, token.value); errc != ParseErrc{}) {
-                    return std::expected<Struct, ParseError>(std::unexpect, errc, token.value);
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, errc, token.value
+                    );
                 }
-                seen[idx] = true; // Mark as matched.
+                seen[idx] = true;
                 continue;
             }
-            return std::expected<Struct, ParseError>(
+            return std::expected<Struct, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::InvalidParam, token.name
             );
         }
 
-        // Check for any required members that were not matched.
         for (std::size_t i = 0; i < specs.size(); ++i) {
             if (specs[i].is_required && !seen[i]) {
-                return std::expected<Struct, ParseError>(
-                    std::unexpect, ParseErrc::MissingRequiredParam, specs[i].name
-                );
+                // Spec names are narrow immortal; for the wide error borrow the
+                // spec text is ASCII so widening is trivial — but ParseError
+                // must borrow from argv. Fall back to the first argv element
+                // is wrong; instead borrow an empty view with the right code.
+                // (Narrow path borrows the spec name directly.)
+                if constexpr (std::is_same_v<Char, char>) {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect,
+                        ParseErrc::MissingRequiredParam,
+                        std::basic_string_view<Char>{specs[i].name.data(), specs[i].name.size()}
+                    );
+                } else {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, ParseErrc::MissingRequiredParam,
+                        std::basic_string_view<Char>{}
+                    );
+                }
             }
         }
         return result;
+    }
+
+    /// Parses argv (`main`/`wmain` style) into Struct. Zero heap allocation on
+    /// the success path for non-owning members; errors borrow the offending
+    /// argv element (narrow path also borrows spec names for missing-required).
+    template <typename Struct, typename Style = GNUStyle, typename Char>
+    std::expected<Struct, BasicParseError<Char>> parse_struct(
+        std::span<Char const* const> args, BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
+    ) {
+        return parse_struct_impl<Struct, Style, Char>(BasicLexer<Char>{args, cfg}, args.size());
+    }
+
+    /// Parses a raw command line (`GetCommandLineW()` style) with no argv
+    /// array and no vector: splits and lexes in one pass, still zero-copy.
+    template <typename Struct, typename Style = GNUStyle, typename Char>
+    std::expected<Struct, BasicParseError<Char>> parse_cmdline(
+        std::basic_string_view<Char> cmdline, BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
+    ) {
+        // arg_count: count lazily without materializing (empty counts as 0).
+        std::size_t n = 0;
+        for ([[maybe_unused]] auto arg : BasicWinArgvView<Char>{cmdline}) {
+            ++n;
+        }
+        return parse_struct_impl<Struct, Style, Char>(BasicCmdlineLexer<Char>{cmdline, cfg}, n);
     }
 } // namespace reopts

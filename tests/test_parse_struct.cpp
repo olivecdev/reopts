@@ -71,6 +71,11 @@ namespace {
         [[= reopts::Pos]] std::string_view dst;
     };
 
+    struct WServerArgs {
+        std::wstring input_path;
+        int          count = 0;
+    };
+
     template <typename Struct>
     [[nodiscard]]
     std::expected<Struct, reopts::ParseError> parse(std::initializer_list<char const*> argv) {
@@ -300,6 +305,35 @@ int main() {
         expect(res->input == "hello");
         expect(res->count == 42);
         expect(g_alloc_count == 0ul);
+    };
+
+    "wide_argv_and_cmdline"_test = [] {
+        // wmain style: wchar_t argv array, same GNU alphabet, ASCII names.
+        {
+            wchar_t const*             wargv[] = {L"--input-path=data.csv", L"--count=42"};
+            std::span<wchar_t const* const> span{wargv, 2};
+            auto res = reopts::parse_struct<WServerArgs>(span);
+            expect(res.has_value());
+            expect(res->input_path == L"data.csv");
+            expect(res->count == 42);
+        }
+        // Spaced wide values, including a quoted space (grouping quotes stripped).
+        {
+            auto res = reopts::parse_cmdline<WServerArgs>(
+                std::wstring_view{L"--input-path \"my data.csv\" --count=7"});
+            expect(res.has_value());
+            expect(res->input_path == L"my data.csv");
+            expect(res->count == 7);
+        }
+        // Wide unknown param borrows the offending wide argv.
+        {
+            wchar_t const*             wargv[] = {L"--input-path=a", L"--bogus=x"};
+            std::span<wchar_t const* const> span{wargv, 2};
+            auto res = reopts::parse_struct<WServerArgs>(span);
+            expect(!res.has_value());
+            expect(res.error().code == reopts::ParseErrc::InvalidParam);
+            expect(res.error().argv == L"bogus");
+        }
     };
 
     return 0;

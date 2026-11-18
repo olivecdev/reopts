@@ -1,40 +1,42 @@
 #pragma once
+#include <array>
 #include <ranges>
 #include <string_view>
 
 namespace reopts::detail {
 
-    /// A view over a string_view that splits it into words based on snake_case, CamelCase,
-    /// camelBack and digits. It assumes the string_view is a valid C++ identifier, thus no spaces
-    /// or high Unicode code points are expected.
+    /// A view over a `basic_string_view` that splits it into words based on
+    /// snake_case, CamelCase, camelBack and digits. Assumes a valid C++
+    /// identifier (ASCII letters/digits/`_`), so classification is ASCII-only
+    /// and works for both `char` and `wchar_t` without locale or allocation.
     ///
-    /// Splitting rules (maximal digit runs are their own words, so the split is lossless):
-    /// - `_` is a delimiter (consecutive underscores collapse, leading/trailing are stripped).
-    /// - letter <-> digit always splits: `foo2bar` -> `foo|2|bar`, `UTF8` -> `UTF|8`.
+    /// Splitting rules (maximal digit runs are their own words, lossless):
+    /// - `_` is a delimiter (consecutive collapse, leading/trailing stripped).
+    /// - letter <-> digit always splits: `foo2bar` -> `foo|2|bar`.
     /// - lower -> Upper splits: `fooBar` -> `foo|Bar`.
     /// - acronym boundary splits: `HTMLParser` -> `HTML|Parser`.
-    class ChunkWordsView : public std::ranges::view_interface<ChunkWordsView> {
+    template <typename Char>
+    class BasicChunkWordsView : public std::ranges::view_interface<BasicChunkWordsView<Char>> {
       public:
-        constexpr explicit ChunkWordsView(std::string_view identifier) : identifier_(identifier) {}
+        constexpr explicit BasicChunkWordsView(std::basic_string_view<Char> identifier) :
+            identifier_(identifier) {}
 
-        class iterator { // NOLINT(readability-identifier-naming): the name "iterator" is
-                         // conventional for iterators.
+        class iterator { // NOLINT(readability-identifier-naming)
           public:
             using iterator_concept  = std::forward_iterator_tag;
             using iterator_category = std::forward_iterator_tag;
-            using value_type        = std::string_view;
+            using value_type        = std::basic_string_view<Char>;
             using difference_type   = std::ptrdiff_t;
-            using pointer           = std::string_view const*;
-            using reference         = std::string_view;
+            using pointer           = std::basic_string_view<Char> const*;
+            using reference         = std::basic_string_view<Char>;
             constexpr iterator()    = default;
 
-            constexpr explicit iterator(std::string_view strv) :
+            constexpr explicit iterator(std::basic_string_view<Char> strv) :
                 iter_(strv.begin()), end_(strv.end()) {
                 find_next();
             }
 
-            // Sentinel constructor for end()
-            static constexpr iterator sentinel(std::string_view strv) {
+            static constexpr iterator sentinel(std::basic_string_view<Char> strv) {
                 iterator res;
                 res.iter_      = strv.end();
                 res.end_       = strv.end();
@@ -61,23 +63,26 @@ namespace reopts::detail {
             }
 
           private:
-            std::string_view::iterator iter_       = {};
-            std::string_view::iterator end_        = {};
-            std::string_view::iterator word_start_ = {};
-            std::string_view           current_word_;
-            bool                       has_value_ = false;
+            typename std::basic_string_view<Char>::iterator iter_       = {};
+            typename std::basic_string_view<Char>::iterator end_        = {};
+            typename std::basic_string_view<Char>::iterator word_start_ = {};
+            std::basic_string_view<Char>                    current_word_;
+            bool                                            has_value_ = false;
 
-            static constexpr bool is_lower(char val) { return val >= 'a' && val <= 'z'; }
-
-            static constexpr bool is_upper(char val) { return val >= 'A' && val <= 'Z'; }
-
-            static constexpr bool is_digit(char val) { return val >= '0' && val <= '9'; }
+            static constexpr bool is_lower(Char val) {
+                return val >= static_cast<Char>('a') && val <= static_cast<Char>('z');
+            }
+            static constexpr bool is_upper(Char val) {
+                return val >= static_cast<Char>('A') && val <= static_cast<Char>('Z');
+            }
+            static constexpr bool is_digit(Char val) {
+                return val >= static_cast<Char>('0') && val <= static_cast<Char>('9');
+            }
+            static constexpr bool is_uscore(Char val) { return val == static_cast<Char>('_'); }
 
             constexpr void find_next() {
-                // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): We need to rely on
-                // iterator increment and decrement to traverse the string_view. Skip leading
-                // underscores
-                while (iter_ != end_ && *iter_ == '_') {
+                // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                while (iter_ != end_ && is_uscore(*iter_)) {
                     ++iter_;
                 }
                 if (iter_ == end_) {
@@ -87,51 +92,44 @@ namespace reopts::detail {
 
                 word_start_ = iter_;
                 for (; iter_ != end_; ++iter_) {
-                    char val = *iter_;
+                    Char val = *iter_;
 
-                    // Handle snake_case delimiter
-                    if (val == '_') {
-                        current_word_ = std::string_view(word_start_, iter_);
-                        // Skip consecutive underscores
-                        while (iter_ != end_ && *iter_ == '_') {
+                    if (is_uscore(val)) {
+                        current_word_ = std::basic_string_view<Char>(word_start_, iter_);
+                        while (iter_ != end_ && is_uscore(*iter_)) {
                             ++iter_;
                         }
                         has_value_ = true;
                         return;
                     }
 
-                    // Handle CamelCase / camelBack / digit word boundaries
                     if (iter_ != word_start_) {
-                        char prev       = *(iter_ - 1);
+                        Char prev       = *(iter_ - 1);
                         bool cur_upper  = is_upper(val);
                         bool cur_digit  = is_digit(val);
                         bool prev_lower = is_lower(prev);
                         bool prev_upper = is_upper(prev);
                         bool prev_digit = is_digit(prev);
-                        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic):
-                        // lookahead for acronym boundary (e.g. HTMLParser).
+                        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
                         bool next_lower = ((iter_ + 1) != end_) && is_lower(*(iter_ + 1));
 
-                        // Any letter <-> digit transition splits, keeping maximal digit runs
-                        // together: foo2bar -> foo|2|bar, UTF8 -> UTF|8, 2Number -> 2|Number.
                         bool is_digit_boundary   = prev_digit != cur_digit;
                         bool is_lower_to_upper   = cur_upper && prev_lower;
                         bool is_acronym_boundary = cur_upper && prev_upper && next_lower;
 
                         if (is_digit_boundary || is_lower_to_upper || is_acronym_boundary) {
-                            current_word_ = std::string_view(word_start_, iter_);
+                            current_word_ = std::basic_string_view<Char>(word_start_, iter_);
                             has_value_    = true;
                             return;
                         }
                     }
-                    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
                 }
+                // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
-                // Final word trailing edge
                 if (word_start_ != end_) {
-                    current_word_ = std::string_view(word_start_, end_);
+                    current_word_ = std::basic_string_view<Char>(word_start_, end_);
                     has_value_    = true;
-                    iter_         = end_; // Terminate on next increment
+                    iter_         = end_;
                 } else {
                     has_value_ = false;
                 }
@@ -149,16 +147,25 @@ namespace reopts::detail {
         }
 
       private:
-        std::string_view identifier_;
+        std::basic_string_view<Char> identifier_;
     };
 
-    /// Range adaptor following the `std::ranges` idiom (`std::views::split`, ...):
-    /// - direct: `chunk_words(id)`
-    /// - piped:  `id | chunk_words`
+    using ChunkWordsView  = BasicChunkWordsView<char>;
+    using WChunkWordsView = BasicChunkWordsView<wchar_t>;
+
+    /// Range adaptor (`std::views` idiom): `chunk_words(id)` and `id | chunk_words`,
+    /// generic over `char`/`wchar_t`.
     struct chunk_words_fn : std::ranges::range_adaptor_closure<chunk_words_fn> {
+        template <typename Char>
         [[nodiscard]]
-        constexpr ChunkWordsView operator()(std::string_view identifier) const {
-            return ChunkWordsView{identifier};
+        constexpr BasicChunkWordsView<Char> operator()(std::basic_string_view<Char> id) const {
+            return BasicChunkWordsView<Char>{id};
+        }
+
+        template <typename Char>
+        [[nodiscard]]
+        constexpr BasicChunkWordsView<Char> operator()(Char const* id) const {
+            return BasicChunkWordsView<Char>{std::basic_string_view<Char>{id}};
         }
     };
 
@@ -167,27 +174,30 @@ namespace reopts::detail {
     static_assert(std::ranges::view<ChunkWordsView>);
     static_assert(std::forward_iterator<ChunkWordsView::iterator>);
     static_assert(std::same_as<decltype(chunk_words(std::string_view{})), ChunkWordsView>);
+    static_assert(std::same_as<decltype(chunk_words(std::wstring_view{})), WChunkWordsView>);
 
-    // Compile-time smoke test: also proves find_next() is truly constexpr
-    // (std::isupper/std::islower would have blocked this).
     static_assert([] {
-        auto check = [](std::string_view identifier, auto expected) constexpr {
-            ChunkWordsView view(identifier);
-            auto           iter = view.begin();
+        auto check = [](auto id, auto expected) constexpr {
+            auto view = chunk_words(id);
+            auto it   = view.begin();
             for (auto exp : expected) {
-                if (iter == view.end() || *iter != exp) {
+                if (it == view.end() || *it != exp) {
                     return false;
                 }
-                ++iter;
+                ++it;
             }
-            return iter == view.end();
+            return it == view.end();
         };
         return check("fooBar", std::array<std::string_view, 2>{"foo", "Bar"}) &&
                check("HTMLParser", std::array<std::string_view, 2>{"HTML", "Parser"}) &&
                check("foo2bar", std::array<std::string_view, 3>{"foo", "2", "bar"}) &&
                check("UTF8Parser", std::array<std::string_view, 3>{"UTF", "8", "Parser"}) &&
                check("_foo__bar_", std::array<std::string_view, 2>{"foo", "bar"}) &&
-               check("", std::array<std::string_view, 0>{}) &&
-               check("___", std::array<std::string_view, 0>{});
+               check("", std::array<std::string_view, 0>{}) && check("___", std::array<std::string_view, 0>{});
+    }());
+    static_assert([] {
+        auto view = chunk_words(std::wstring_view{L"foo2Bar"});
+        auto it   = view.begin();
+        return *it++ == L"foo" && *it++ == L"2" && *it++ == L"Bar" && it == view.end();
     }());
 } // namespace reopts::detail

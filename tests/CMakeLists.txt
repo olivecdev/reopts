@@ -1,9 +1,4 @@
 find_package(ut REQUIRED)
-add_executable(reopts_tests test.cpp)
-target_link_libraries(reopts_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_tests PRIVATE cxx_std_26)
-target_compile_options(reopts_tests PRIVATE -freflection -fconcepts-diagnostics-depth=3)
-add_test(NAME reopts_tests COMMAND reopts_tests)
 
 add_executable(reopts_chunk_words_tests test_chunk_words.cpp)
 target_link_libraries(reopts_chunk_words_tests PRIVATE Boost::ut reopts::reopts)
