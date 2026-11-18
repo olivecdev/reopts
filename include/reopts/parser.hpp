@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace reopts {
@@ -52,6 +53,27 @@ namespace reopts {
 
     template <typename T>
     struct is_vector<std::vector<T>> : std::true_type {};
+
+    /// Trailing-args capture: exactly `std::span<Char const* const>`.
+    /// Pure partial-matching on the resolved member type: no `requires`,
+    /// no `::element_type` naming. (Those forms mis-evaluate to false for
+    /// span members inside the describe/make_spec consteval cascade — a
+    /// GCC reflection quirk — while plain specialization matching, like
+    /// `is_vector`/`is_optional` above, evaluates correctly.)
+    template <typename T, typename Char>
+    struct is_trailing_span : std::false_type {};
+
+    template <typename Char, std::size_t Extent>
+    struct is_trailing_span<std::span<Char const* const, Extent>, Char> : std::true_type {};
+
+    /// Trailing-args capture: does the member borrow the contiguous `--`
+    /// remainder, i.e. is it exactly `std::span<Char const* const>`?
+    /// Takes the member's reflection info; detection itself is pure
+    /// partial-matching on the resolved type (see `is_trailing_span`).
+    template <std::meta::info Member, typename Char>
+    consteval bool member_is_trailing_span() {
+        return is_trailing_span<typename[:type_of(Member):], Char>::value;
+    }
 
     template <typename T>
     struct is_optional : std::false_type {};
@@ -212,15 +234,28 @@ namespace reopts {
     constexpr std::expected<T, ParseErrc> parse_value(
         std::basic_string_view<Char> str, std::basic_string_view<Char> fmt
     ) {
+        // `from_stream` takes a null-terminated format and happily stops
+        // early, so: terminate a stack copy of the format and require full
+        // consumption afterwards (trailing junk is an error, like `42abc`).
         if constexpr (std::is_same_v<Char, char>) {
+            char fbuf[64] = {};
+            if (fmt.size() >= sizeof(fbuf)) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            }
+            for (std::size_t i = 0; i < fmt.size(); ++i) {
+                fbuf[i] = fmt[i];
+            }
             T                value{};
             std::ispanstream is(str);
-            std::chrono::from_stream(is, fmt.data(), value);
+            std::chrono::from_stream(is, fbuf, value);
             if (is.fail()) {
                 return std::unexpected(ParseErrc::InvalidFormat);
-            } else {
-                return value;
             }
+            is >> std::ws;
+            if (is.peek() != std::char_traits<char>::eof()) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            }
+            return value;
         } else {
             // Wide chrono: ASCII-only stack transcode of both value and format.
             char        sbuf[128] = {};
@@ -234,9 +269,12 @@ namespace reopts {
             std::chrono::from_stream(is, fbuf, value);
             if (is.fail()) {
                 return std::unexpected(ParseErrc::InvalidFormat);
-            } else {
-                return value;
             }
+            is >> std::ws;
+            if (is.peek() != std::char_traits<char>::eof()) {
+                return std::unexpected(ParseErrc::InvalidFormat);
+            }
+            return value;
         }
     }
 
@@ -344,6 +382,16 @@ namespace reopts {
 
     static constexpr auto No = Negatable{};
 
+    /// Format string for chrono members, e.g.
+    /// `[[=reopts::Format{"%Y-%m-%d"}]] std::chrono::sys_days date;`.
+    /// A fixed char array (not `string_view`): annotations must be
+    /// structural, and `string_view` is not. Overlong literals fail at the
+    /// use site; the array is zero-padded, so the format is always
+    /// null-terminated for `from_stream`.
+    struct Format {
+        char fmt[64];
+    };
+
     consteval bool is_positional(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Positional).size() > 0;
     }
@@ -360,6 +408,35 @@ namespace reopts {
         return std::meta::annotations_of_with_type(member, ^^Negatable).size() > 0;
     }
 
+    consteval bool has_format(std::meta::info member) {
+        return std::meta::annotations_of_with_type(member, ^^Format).size() > 0;
+    }
+
+    namespace detail {
+        // Format string carried by a `[[=Format{...}]]` annotation, as
+        // immortal storage. Must live in template-parameter context (like
+        // `cli_name_of`): reflection queries on function parameters are not
+        // constant expressions, and annotation infos must be read via
+        // `extract` — splicing them is rejected.
+        template <std::meta::info Member>
+        consteval std::string_view format_of() {
+            constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Format));
+            if constexpr (found.size() == 0) {
+                return {};
+            } else {
+                constexpr std::size_t n =
+                    std::string_view{std::meta::extract<Format>(found[0]).fmt}.size();
+                return std::string_view{
+                    std::define_static_string(
+                        std::string{std::meta::extract<Format>(found[0]).fmt}
+                    ),
+                    n
+                };
+            }
+        }
+    } // namespace detail
+
     consteval bool has_short_names(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Short).size() > 0;
     }
@@ -370,8 +447,7 @@ namespace reopts {
 
     template <typename T>
     constexpr inline bool is_required_member_v =
-        !is_optional<T>::value && !std::is_same_v<T, bool> &&
-        !std::is_same_v<T, std::span<std::string_view>> && !is_vector<T>::value;
+        !is_optional<T>::value && !std::is_same_v<T, bool> && !is_vector<T>::value;
 
     /// A description of a member for the runtime parser to evaluate.
     /// `name` borrows narrow immortal storage (CLI names are ASCII by
@@ -393,6 +469,10 @@ namespace reopts {
         // `[[=Negatable]]` bools; empty when N/A. Narrow immortal
         // storage like `name`; wide tokens match via ASCII widening.
         std::string_view            negated_name;
+        // True for span members capturing the `--` remainder. Such specs
+        // never match (empty name, skipped in positional fill); the span
+        // is assigned directly post-parse.
+        bool                        is_span;
         ParseErrc (*func)(
             void* aggregate, std::basic_string_view<Char> value, bool negated
         ) = nullptr;
@@ -427,6 +507,33 @@ namespace reopts {
             return ParseErrc{};
         }
 
+        // Repeated named option (`--inc=a --inc b`): parse one element and
+        // append. Each occurrence behaves like a scalar (attached or spaced
+        // value); repeats accumulate instead of overwriting. Never required,
+        // never negatable, never positional-multi (one fill like scalars).
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_append(
+            void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
+        ) {
+            using Vec    = typename[:type_of(Member):];
+            using Elem   = typename Vec::value_type;
+            auto result  = parse_value<Elem, Char>(value);
+            if (!result) {
+                return result.error();
+            }
+            static_cast<Struct*>(aggregate)->[:Member:].push_back(std::move(result.value()));
+            return ParseErrc{};
+        }
+
+        // Defensive only: span specs never match (empty name, skipped in
+        // positional fill); the `--` remainder is assigned directly.
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_span_capture(
+            void*, std::basic_string_view<Char>, bool /*negated*/
+        ) {
+            return ParseErrc::InvalidFormat;
+        }
+
         // Presence-only bool flag: the parser rejects inline `=value`
         // before calling, so bare presence carries the value — `true` for
         // the plain spelling, `false` for the negated one. The match site
@@ -440,6 +547,40 @@ namespace reopts {
             return ParseErrc{};
         }
 
+        // Chrono member with `[[=Format{"..."}]]`: the format is read
+        // constevally from the annotation (no spec/signature change needed
+        // — `Member` is a template parameter here); values parse via the
+        // two-arg `parse_value`.
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_chrono(
+            void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
+        ) {
+            using T                          = typename[:type_of(Member):];
+            constexpr std::string_view fmtv = format_of<Member>();
+            if constexpr (std::is_same_v<Char, char>) {
+                auto result = parse_value<T, char>(value, fmtv);
+                if (!result) {
+                    return result.error();
+                }
+                static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
+                return ParseErrc{};
+            } else {
+                // Widen the ASCII format onto the stack; the two-arg wide
+                // path transcodes back to narrow itself. `fmtv` fits: the
+                // annotation array holds at most 63 chars plus terminator.
+                wchar_t wfmt[64] = {};
+                for (std::size_t i = 0; i < fmtv.size(); ++i) {
+                    wfmt[i] = static_cast<wchar_t>(fmtv[i]);
+                }
+                auto result =
+                    parse_value<T, wchar_t>(value, std::wstring_view{wfmt, fmtv.size()});
+                if (!result) {
+                    return result.error();
+                }
+                static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
+                return ParseErrc{};
+            }
+        }
         // Bool with [[=ExplicitValue]]: bare presence means `true` (or
         // `false` when negated), an attached or spaced value parses as a
         // bool literal.
@@ -451,6 +592,33 @@ namespace reopts {
                 return assign_flag<Struct, Member, Char>(aggregate, value, negated);
             }
             return assign_named<Struct, Member, Char>(aggregate, value, negated);
+        }
+
+        // Setter dispatch. Separate function (not inline in `make_spec`)
+        // because forming `&assign_named<T>` instantiates it: defaulting the
+        // pointer to `assign_named` and overwriting would hard-error for
+        // member types `assign_named` cannot compile (vectors, chrono).
+        // Non-taken `if constexpr` branches are discarded, never
+        // instantiated. Positional bools are NOT flags (they parse the
+        // literal), hence the `!is_positional` on the flag arm.
+        template <typename Struct, std::meta::info Member, typename Char>
+        consteval auto select_setter() {
+            using MemberType = typename[:type_of(Member):];
+            if constexpr (is_counter(Member)) {
+                return &assign_counter<Struct, Member, Char>;
+            } else if constexpr (
+                is_bool_flag<MemberType>::value && !has_explicit_value(Member) &&
+                !is_positional(Member)) {
+                return &assign_flag<Struct, Member, Char>;
+            } else if constexpr (has_explicit_value(Member)) {
+                return &assign_explicit_bool<Struct, Member, Char>;
+            } else if constexpr (is_vector<MemberType>::value) {
+                return &assign_append<Struct, Member, Char>;
+            } else if constexpr (is_chrono_parseable<MemberType>) {
+                return &assign_chrono<Struct, Member, Char>;
+            } else {
+                return &assign_named<Struct, Member, Char>;
+            }
         }
 
         template <typename Style, std::meta::info Member>
@@ -482,26 +650,44 @@ namespace reopts {
             };
         }
 
+        // Span arm of `make_spec`, selected by overload resolution on the
+        // tag (not by `if constexpr`): the named arm below is then never
+        // even instantiated for span members. An `if constexpr` here
+        // miscompiles on first cascade use — GCC instantiates the discarded
+        // `else` arm for the first span member seen, hitting the
+        // `parse_value` static_assert — even though the condition itself
+        // evaluates true (verified: the taken arm's `is_span` reaches the
+        // output when the assert is neutralized).
         template <typename Struct, typename Style, std::meta::info Member, typename Char>
-        consteval BasicParamSpec<Char> make_spec() {
+        consteval BasicParamSpec<Char> make_spec_for(std::true_type /*is_span*/) {
+            static_assert(
+                Style::template lexer_config<Char>().allow_trailing_args(),
+                "span members capture the `--` remainder, which needs a trailing "
+                "delimiter; this CLI style offers none"
+            );
+            static_assert(
+                !is_positional(Member) && !is_counter(Member) &&
+                    !has_explicit_value(Member) && !is_negatable(Member),
+                "span members capture the `--` remainder and take no annotations"
+            );
+            return BasicParamSpec<Char>{
+                .name         = std::string_view{},
+                .is_required  = false,
+                .is_counter   = false,
+                .takes_value  = false,
+                .negated_name = std::string_view{},
+                .is_span      = true,
+                .func         = &assign_span_capture<Struct, Member, Char>,
+            };
+        }
+
+        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        consteval BasicParamSpec<Char> make_spec_for(std::false_type /*is_span*/) {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool counter = is_counter(Member);
             constexpr bool boolean = is_bool_flag<MemberType>::value;
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);
-            static_assert(
-                !explicit_value || boolean,
-                "ExplicitValue applies only to bool (or optional<bool>) members"
-            );
-            static_assert(
-                !negatable || boolean,
-                "Negatable applies only to bool (or optional<bool>) members"
-            );
-            static_assert(
-                !negatable || !Style::template negation_prefix<char>().empty(),
-                "This CLI style offers no negation (empty negation_prefix); "
-                "Negatable cannot be used with it"
-            );
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
                 static_assert(
@@ -517,7 +703,8 @@ namespace reopts {
                     .is_counter  = false,
                     .takes_value = true,
                     .negated_name = std::string_view{},
-                    .func        = &assign_named<Struct, Member, Char>,
+                    .is_span     = false,
+                    .func        = select_setter<Struct, Member, Char>(),
                 };
             } else {
                 if constexpr (counter) {
@@ -529,15 +716,8 @@ namespace reopts {
                 // Plain bool: presence-only flag. ExplicitValue bool:
                 // presence means true, values parse as bool literals.
                 // Either kind may additionally offer `--no-<name>`.
+                // Vectors: repeated named options accumulate.
                 constexpr bool flag = boolean && !explicit_value;
-                auto setter         = &assign_named<Struct, Member, Char>;
-                if constexpr (counter) {
-                    setter = &assign_counter<Struct, Member, Char>;
-                } else if constexpr (flag) {
-                    setter = &assign_flag<Struct, Member, Char>;
-                } else if constexpr (explicit_value) {
-                    setter = &assign_explicit_bool<Struct, Member, Char>;
-                }
                 return BasicParamSpec<Char>{
                     .name        = cli_name_of<Style, Member>(),
                     .is_required = is_required_member_v<MemberType> && !counter,
@@ -545,9 +725,48 @@ namespace reopts {
                     .takes_value = !flag && !counter,
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
-                    .func = setter,
+                    .is_span = false,
+                    .func = select_setter<Struct, Member, Char>(),
                 };
             }
+        }
+
+        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        consteval BasicParamSpec<Char> make_spec() {
+            using MemberType       = typename[:type_of(Member):];
+            constexpr bool counter = is_counter(Member);
+            constexpr bool boolean = is_bool_flag<MemberType>::value;
+            constexpr bool explicit_value = has_explicit_value(Member);
+            constexpr bool negatable = is_negatable(Member);
+            constexpr bool chrono_member = is_chrono_parseable<MemberType>;
+            static_assert(
+                !explicit_value || boolean,
+                "ExplicitValue applies only to bool (or optional<bool>) members"
+            );
+            static_assert(
+                !chrono_member || has_format(Member),
+                "Chrono members need a format: [[=reopts::Format{\"%Y-%m-%d\"}]]"
+            );
+            static_assert(
+                !has_format(Member) || chrono_member,
+                "Format applies only to chrono types"
+            );
+            static_assert(
+                !negatable || boolean,
+                "Negatable applies only to bool (or optional<bool>) members"
+            );
+            static_assert(
+                !negatable || !Style::template negation_prefix<char>().empty(),
+                "This CLI style offers no negation (empty negation_prefix); "
+                "Negatable cannot be used with it"
+            );
+            // Span capture is structural (which member, which width), not a
+            // value annotation: route to the span arm before the
+            // positional/named split. Overload selection on the tag keeps
+            // the other arm uninstantiated (see `make_spec_for` note).
+            return make_spec_for<Struct, Style, Member, Char>(
+                std::bool_constant<std::is_same_v<MemberType, std::span<Char const* const>>>{}
+            );
         }
 
         template <typename Struct, typename Style, typename Char>
@@ -562,6 +781,67 @@ namespace reopts {
                 specs[i++] = make_spec<Struct, Style, member, Char>();
             }
             return specs;
+        }
+
+        // Whether `Struct` captures the `--` remainder into a span member.
+        // Gates all span handling (including the extra argv pre-scan), so
+        // structs without one pay nothing.
+        template <typename Struct>
+        consteval bool has_span_member() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            bool found = false;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        // The span member's reflection info for the post-parse direct
+        // assignment. Self-enforcing: two `--` remainders cannot exist.
+        template <typename Struct>
+        consteval std::meta::info span_member_of() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t count = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                    ++count;
+                }
+            }
+            if (count != 1) {
+                throw "reopts structs support at most one span member";
+            }
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                    return m;
+                }
+            }
+            throw "unreachable: span member counted but not found";
+        }
+
+        // Span members model trailing CLI order, so the span must be the
+        // last member of the struct. Vacuous without a span member.
+        template <typename Struct>
+        consteval bool span_member_is_last() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t span_idx = 0;
+            bool        any      = false;
+            std::size_t i        = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                    span_idx = i;
+                    any      = true;
+                }
+                ++i;
+            }
+            return !any || span_idx + 1 == members.size();
         }
 
         // True when two specs claim the same spelling through any of
@@ -624,6 +904,12 @@ namespace reopts {
             !detail::has_duplicate_spellings(specs),
             "Duplicate CLI spelling across params: names, aliases, and "
             "negated names must be unique"
+        );
+        // Span members model trailing CLI order: the span must be last.
+        static_assert(
+            detail::span_member_is_last<Struct>(),
+            "Span members capture the trailing `--` remainder and must be "
+            "the last member of the struct"
         );
         if (arg_count == 0) {
             return std::expected<Struct, BasicParseError<Char>>(
@@ -709,9 +995,24 @@ namespace reopts {
                 continue;
             }
             if (token.kind == BasicToken<Char>::Kind::Positional) {
+                if constexpr (detail::has_span_member<Struct>()) {
+                    // The `--` remainder belongs to the span member, borrowed
+                    // as one contiguous subspan post-parse. The argv path
+                    // skips these tokens; the raw-cmdline path has no argv
+                    // to borrow from, so they stay errors there (loud, not
+                    // a silent empty span).
+                    if (it.in_trailing()) {
+                        if constexpr (std::is_same_v<Lex, BasicLexer<Char>>) {
+                            continue;
+                        }
+                        return std::expected<Struct, BasicParseError<Char>>(
+                            std::unexpect, ParseErrc::TrailingArgsNotSupported, token.value
+                        );
+                    }
+                }
                 std::size_t idx = specs.size();
                 for (std::size_t i = 0; i < specs.size(); ++i) {
-                    if (specs[i].is_positional() && !seen[i]) {
+                    if (specs[i].is_positional() && !specs[i].is_span && !seen[i]) {
                         idx = i;
                         break;
                     }
@@ -761,11 +1062,36 @@ namespace reopts {
     /// Parses argv (`main`/`wmain` style) into Struct. Zero heap allocation on
     /// the success path for non-owning members; errors borrow the offending
     /// argv element (narrow path also borrows spec names for missing-required).
+    /// A `std::span<Char const* const>` member captures the whole `--`
+    /// remainder as one contiguous borrow (no allocation); without `--` it
+    /// is empty. Under `parse_cmdline` there is no argv to borrow from: a
+    /// span member stays empty, and any `--` remainder is
+    /// `TrailingArgsNotSupported`.
     template <typename Struct, typename Style = GNUStyle, typename Char>
     std::expected<Struct, BasicParseError<Char>> parse_struct(
         std::span<Char const* const> args, BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
     ) {
-        return parse_struct_impl<Struct, Style, Char>(BasicLexer<Char>{args, cfg}, args.size());
+        // Locate the `--` remainder for span capture using the same rule as
+        // the lexer: the first argv element equal to the trailing delimiter.
+        // Gated on `has_span_member` so structs without one pay nothing.
+        std::span<Char const* const> trailing{};
+        if constexpr (detail::has_span_member<Struct>()) {
+            if (!cfg.trailing_delimiter.empty()) {
+                for (std::size_t i = 0; i < args.size(); ++i) {
+                    if (std::basic_string_view<Char>{args[i]} == cfg.trailing_delimiter) {
+                        trailing = args.subspan(i + 1);
+                        break;
+                    }
+                }
+            }
+        }
+        auto result = parse_struct_impl<Struct, Style, Char>(BasicLexer<Char>{args, cfg}, args.size());
+        if (result.has_value()) {
+            if constexpr (detail::has_span_member<Struct>()) {
+                result->[:detail::span_member_of<Struct>():] = trailing;
+            }
+        }
+        return result;
     }
 
     /// Parses a raw command line (`GetCommandLineW()` style) with no argv

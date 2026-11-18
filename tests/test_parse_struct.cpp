@@ -97,6 +97,43 @@ namespace {
         std::string            input;
     };
 
+    struct MultiArgs {
+        std::vector<std::string> include;
+        std::vector<int>         numbers;
+        std::string              input;
+    };
+
+    struct WMultiArgs {
+        std::vector<std::wstring> include;
+        std::wstring              input;
+    };
+
+    struct DateArgs {
+        [[=reopts::Format{"%Y-%m-%d"}]] std::chrono::sys_days date;
+        std::string                                     input;
+    };
+
+    struct WDateArgs {
+        [[=reopts::Format{"%Y-%m-%d"}]] std::chrono::sys_days date;
+        std::wstring                                     input;
+    };
+
+    struct TrailArgs {
+        std::string                  mode;
+        std::span<char const* const> rest;
+    };
+
+    struct TrailMixArgs {
+        [[= reopts::Pos]] std::string_view file;
+        std::string                        mode;
+        std::span<char const* const>       rest;
+    };
+
+    struct WTrailArgs {
+        std::wstring                     input;
+        std::span<wchar_t const* const> rest;
+    };
+
     struct WFlagArgs {
         [[= reopts::No]] bool sync = false;
         std::wstring           input;
@@ -479,6 +516,103 @@ int main() {
         expect(on->cache == true);
     };
 
+    "vector_repeat_mixed"_test = [] {
+        auto res = parse<MultiArgs>({"--input=a", "--include=x", "--include", "y", "--include=z"});
+        expect(res.has_value());
+        expect(res->include == std::vector<std::string>{"x", "y", "z"});
+        expect(res->numbers.empty());
+    };
+
+    "vector_absent_is_empty"_test = [] {
+        auto res = parse<MultiArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(res->include.empty());
+        expect(res->numbers.empty());
+    };
+
+    "vector_bad_element"_test = [] {
+        auto res = parse<MultiArgs>({"--input=a", "--numbers=1", "--numbers=x"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "numbers");
+    };
+
+    "chrono_happy"_test = [] {
+        using namespace std::chrono;
+        auto res = parse<DateArgs>({"--input=a", "--date=2026-11-18"});
+        expect(res.has_value());
+        expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+        auto res2 = parse<DateArgs>({"--date", "2026-11-18", "--input=a"});
+        expect(res2.has_value());
+        expect(res2->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+    };
+
+    "chrono_bad_month"_test = [] {
+        auto res = parse<DateArgs>({"--input=a", "--date=2026-13-01"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "date");
+    };
+
+    "chrono_trailing_junk"_test = [] {
+        auto res = parse<DateArgs>({"--input=a", "--date=2026-11-18xyz"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "date");
+    };
+
+    "span_captures_remainder"_test = [] {
+        auto res = parse<TrailArgs>({"--mode=x", "--", "a", "b"});
+        expect(res.has_value());
+        expect(res->mode == "x");
+        expect(res->rest.size() == 2ul);
+        expect(std::string_view{res->rest[0]} == "a");
+        expect(std::string_view{res->rest[1]} == "b");
+    };
+
+    "span_empty_without_delimiter"_test = [] {
+        auto res = parse<TrailArgs>({"--mode=x"});
+        expect(res.has_value());
+        expect(res->rest.empty());
+    };
+
+    "span_empty_delimiter_only"_test = [] {
+        auto res = parse<TrailArgs>({"--mode=x", "--"});
+        expect(res.has_value());
+        expect(res->rest.empty());
+    };
+
+    "span_pre_delimiter_positional_still_errors"_test = [] {
+        auto res = parse<TrailArgs>({"--mode=x", "a"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+        expect(res.error().argv == "a");
+    };
+
+    "span_mixed_with_positional"_test = [] {
+        auto res = parse<TrailMixArgs>({"a.txt", "--mode=x", "--", "b", "c"});
+        expect(res.has_value());
+        expect(res->file == "a.txt");
+        expect(res->mode == "x");
+        expect(res->rest.size() == 2ul);
+        expect(std::string_view{res->rest[0]} == "b");
+        expect(std::string_view{res->rest[1]} == "c");
+    };
+
+    "span_cmdline_no_capture"_test = [] {
+        // No argv to borrow from: the remainder stays an error, loudly.
+        auto res = reopts::parse_cmdline<TrailArgs>(std::string_view{"--mode=x -- a b"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+        expect(res.error().argv == "a");
+    };
+
+    "span_cmdline_empty_ok"_test = [] {
+        auto res = reopts::parse_cmdline<TrailArgs>(std::string_view{"--mode=x"});
+        expect(res.has_value());
+        expect(res->rest.empty());
+    };
+
     "parse_allocates_no_heap"_test = [] {
         // Stack array, not the vector-based helper: the helper itself allocates.
         char const*                  argv[] = {"--input=hello", "--count=42"};
@@ -542,6 +676,34 @@ int main() {
             expect(res.has_value());
             expect(res->sync == false);
             expect(res->input == L"a");
+        }
+        // Wide repeated option.
+        {
+            wchar_t const* wargv[] = {L"--include=a", L"--include=b", L"--input=c"};
+            std::span<wchar_t const* const> span{wargv, 3};
+            auto res = reopts::parse_struct<WMultiArgs>(span);
+            expect(res.has_value());
+            expect(res->include == std::vector<std::wstring>{L"a", L"b"});
+            expect(res->input == L"c");
+        }
+        // Wide chrono value.
+        {
+            using namespace std::chrono;
+            wchar_t const*                  wargv[] = {L"--date=2026-11-18", L"--input=a"};
+            std::span<wchar_t const* const> span{wargv, 2};
+            auto res = reopts::parse_struct<WDateArgs>(span);
+            expect(res.has_value());
+            expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+        }
+        // Wide trailing-args capture.
+        {
+            wchar_t const* wargv[] = {L"--input=a", L"--", L"x"};
+            std::span<wchar_t const* const> span{wargv, 3};
+            auto res = reopts::parse_struct<WTrailArgs>(span);
+            expect(res.has_value());
+            expect(res->input == L"a");
+            expect(res->rest.size() == 1ul);
+            expect(std::wstring_view{res->rest[0]} == L"x");
         }
     };
 

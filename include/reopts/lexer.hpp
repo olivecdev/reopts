@@ -276,6 +276,10 @@ namespace reopts {
             friend constexpr bool operator==(iterator const& it, std::default_sentinel_t) noexcept {
                 return it.at_end_;
             }
+            // True once the `--` delimiter was swallowed: subsequent tokens
+            // are the contiguous trailing remainder. Lets the parser route
+            // them to span capture instead of positional fill.
+            constexpr bool in_trailing() const noexcept { return only_trailing_; }
 
           private:
             friend class BasicLexer;
@@ -478,6 +482,8 @@ namespace reopts {
             friend constexpr bool operator==(iterator const& it, std::default_sentinel_t) noexcept {
                 return it.at_end_;
             }
+            // Mirrors `BasicLexer::iterator::in_trailing`.
+            constexpr bool in_trailing() const noexcept { return only_trailing_; }
 
           private:
             friend class BasicCmdlineLexer;
