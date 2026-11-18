@@ -85,6 +85,7 @@ are required; `optional`, `vector`, `bool`, and counters are not.
 | `enum` / `enum class` | choice by enumerator name (`InvalidChoice` on mismatch; always exact, even under PowerShell) | `--format json` | **yes** |
 | `std::chrono::duration<…>` | unit-suffix syntax (`ns us ms s m min h d w`, bare = target period); fractions truncate | `--timeout 500ms` | **yes** |
 | chrono date/time (`sys_days`, …) | `from_stream` with per-type default format (`Format` overrides) | `--date 2026-09-03` | **yes** |
+| Your type + `value_parser<T, Char>` | your `parse` function (see below) | `--id 01J…` | per wrapper (plain: **yes**) |
 | `[[=Pos]] T` | positional, strict struct order | `app src dst` | iff `T` is required |
 | `std::span<Char const* const>` | `--` remainder (must be last; argv path only) | `app -- a b` | no (empty) |
 | `std::variant<…>` member | subcommand slot (must be last; no positionals/span alongside) | `tool add …` | iff non-`optional` |
@@ -264,6 +265,91 @@ format; an explicit `Format` overrides it:
 Sub-second inputs need an explicit `Format` with fraction handling;
 without one only whole seconds parse. Full consumption is required
 (trailing junk is `InvalidFormat`, like `42abc`).
+
+## Custom value types (`value_parser`)
+
+Built-ins cover scalars, strings, enums, and chrono — but parsing a
+ULID is not this library's job. For your own types, specialize the
+customization point (lives in `parser.hpp`, no new header):
+
+```cpp
+namespace reopts {
+template <typename T, typename Char>
+struct value_parser;  // primary: leave undefined; specialize to opt in
+}
+```
+
+```cpp
+// Your type (e.g. from a ulid26 library) + its parsing function.
+struct Ulid {
+    std::string text;
+};
+
+template <>
+struct reopts::value_parser<Ulid, char> {
+    static std::expected<Ulid, reopts::ParseErrc> parse(std::string_view text) {
+        if (text.size() != 26 /* + alphabet check via your library */) {
+            return std::unexpected(reopts::ParseErrc::InvalidFormat);
+        }
+        return Ulid{std::string{text}};
+    }
+};
+
+struct Args {
+    Ulid        id;    // --id 01J9Z... (required, like any scalar)
+    std::string input;
+};
+```
+
+Rules:
+
+- **Signature is fixed**: `static std::expected<T, ParseErrc>
+  parse(std::basic_string_view<Char>)`. Return `InvalidFormat` for a bad
+  value; that is what the member spelling gets attributed with.
+- **It runs first**: a specialization wins over every built-in rule
+  (including `from_chars` / `string_view`-constructibility), so even a
+  type the library could parse on its own goes through your function.
+- **Empty never reaches you**: the empty check runs before dispatch, so
+  `optional<Ulid>` clears on empty and plain `Ulid` reports
+  `EmptyValue` — consistent with built-ins, no special-casing needed.
+- **Wrappers compose**: `optional<Ulid>` (absent → `nullopt`) and
+  `vector<Ulid>` (repeats accumulate, each element validated) work with
+  no further wiring — the optional/vector arms recurse into
+  `parse_value`, which dispatches to your specialization.
+- **Requiredness is structural**: plain `Ulid` is required, `optional`
+  / `vector` / flags are not — same table as built-in scalars.
+- **Specialize per width**: `char` and `wchar_t` are independent
+  specializations. For ASCII-encoded types (ULIDs are), implement
+  `char` and delegate from `wchar_t` through an ASCII stack buffer —
+  no heap, same as the library's own wide arithmetic path:
+
+```cpp
+template <>
+struct reopts::value_parser<Ulid, wchar_t> {
+    static std::expected<Ulid, reopts::ParseErrc> parse(std::wstring_view text) {
+        char buf[32] = {};
+        if (text.size() != 26) {
+            return std::unexpected(reopts::ParseErrc::InvalidFormat);
+        }
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] > 127) {
+                return std::unexpected(reopts::ParseErrc::InvalidFormat);
+            }
+            buf[i] = static_cast<char>(text[i]);
+        }
+        return reopts::value_parser<Ulid, char>::parse(std::string_view{buf, text.size()});
+    }
+};
+```
+
+- **Placement**: specialize at namespace scope in an enclosing
+  namespace of `reopts` (typically global scope, next to your type) —
+  never inside a function or an anonymous namespace. It must be visible
+  before the first `parse<T>` instantiation for your struct.
+- **Unparseable types still fail loudly**: with no specialization and
+  no built-in rule, the `parse_value` `static_assert` fires and names
+  this hook. (`tests/test_parse_struct.cpp` pins the whole contract:
+  direct, member, spaced, `optional`/`vector`, wide, and error paths.)
 
 ## Includes and compile-time notes
 

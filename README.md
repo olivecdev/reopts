@@ -74,6 +74,9 @@ build time — annotations are plain structs (`[[=reopts::Short{'v'}]]`), no cod
 - **Multi-width**: `char` and `wchar_t` CLIs with identical rules (`reopts::GNUStyle` models
 both); custom styles via the `CliStyle` concept.
 - **Simple to use**: define a struct, call `reopts::parse<YourStruct>(argc, argv)`.
+- **Extensible**: specialize `reopts::value_parser<T, Char>` to parse your
+own types (ULID, …) straight into the struct — the library never sees
+your parsing function, it just calls it.
 - **Strong conventions**: types infer named vs positional, required vs optional, counters,
 enums as choices, subcommands as variants — GNU style by default.
 - **Help included**: `[[=reopts::Help{"..."}]]` + `help_message<T>("prog")`, with a translator
@@ -95,6 +98,7 @@ are **required**; `std::optional`, `std::vector`, `bool`, and counters are optio
 | integral + `[[=reopts::Count]]` | Counting flag | `-vvv` | No (`0`) |
 | arithmetic, `std::string_view` | Named scalar | `--port 8080` | **Yes** |
 | `std::string`, `std::filesystem::path` | Owning scalar | `--name "John Doe"` | **Yes** |
+| Your type + `value_parser<T, Char>` | Custom scalar (your parse function) | `--id 01J…` | per wrapper (plain: **Yes**) |
 | `std::optional<T>` | Optional | `--port 8080` | No (`nullopt`) |
 | `std::vector<T>` | Repeatable | `-I /a -I /b` | No (empty) |
 | `enum` / `enum class` | Choice by name (always exact) | `--format json` | **Yes** |
@@ -109,7 +113,10 @@ Shorts (`-v`), aliases (`--verbose`), explicit values (`--sync=false`), and nega
 
 See [`docs/api.md`](docs/api.md) for the full reference, [`docs/parser.md`](docs/parser.md)
 and [`docs/lexer.md`](docs/lexer.md) for the engine internals, [`docs/fuzzing.md`](docs/fuzzing.md)
-for the fuzzing setup, and [`docs/nix.md`](docs/nix.md) for the nix devshell.
+for the fuzzing setup, [`docs/nix.md`](docs/nix.md) for the nix devshell,
+[`docs/api.md`](docs/api.md#custom-value-types-value_parser) for custom
+value types, and [`docs/packaging.md`](docs/packaging.md) for install /
+`find_package` / CPS export.
 
 ## Annotations
 

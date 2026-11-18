@@ -226,6 +226,41 @@ namespace {
         std::string                          mode;
     };
 
+    // Stand-in for a third-party ULID type (e.g. a ulid26 library): the
+    // library never sees its parsing function, only the `value_parser`
+    // specializations below (explicit specializations live at global
+    // scope, in an enclosing namespace of `reopts` — never in here).
+    struct Ulid {
+        std::string text;
+
+        bool operator==(Ulid const& other) const { return text == other.text; }
+    };
+
+    constexpr bool is_crockford(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'H') || (c >= 'J' && c <= 'K') ||
+               (c >= 'M' && c <= 'N') || (c >= 'P' && c <= 'T') || (c >= 'V' && c <= 'Z');
+    }
+
+    struct UlidArgs {
+        Ulid        id;
+        std::string input;
+    };
+
+    struct OptUlidArgs {
+        std::optional<Ulid> id;
+        std::string         input;
+    };
+
+    struct VecUlidArgs {
+        std::vector<Ulid> id;
+        std::string       input;
+    };
+
+    struct WUlidArgs {
+        Ulid         id;
+        std::wstring input;
+    };
+
     // Parsed with PowerShellStyle (PascalCase names, `-` longs, `:`
     // separator, `No` negation, case-insensitive matching).
     struct PowerArgs {
@@ -281,6 +316,41 @@ namespace {
         return reopts::detail::parse_struct<Struct>(span);
     }
 } // namespace
+
+// Custom value type wiring for the test ULID above: narrow parsing does
+// the real validation, wide delegates through an ASCII stack buffer (no
+// heap) — the documented pattern for ASCII-encoded custom types.
+template <>
+struct reopts::value_parser<Ulid, char> {
+    static std::expected<Ulid, reopts::ParseErrc> parse(std::string_view text) {
+        if (text.size() != 26) {
+            return std::unexpected(reopts::ParseErrc::InvalidFormat);
+        }
+        for (char c : text) {
+            if (!is_crockford(c)) {
+                return std::unexpected(reopts::ParseErrc::InvalidFormat);
+            }
+        }
+        return Ulid{std::string{text}};
+    }
+};
+
+template <>
+struct reopts::value_parser<Ulid, wchar_t> {
+    static std::expected<Ulid, reopts::ParseErrc> parse(std::wstring_view text) {
+        char buf[32] = {};
+        if (text.size() != 26) {
+            return std::unexpected(reopts::ParseErrc::InvalidFormat);
+        }
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] > 127) {
+                return std::unexpected(reopts::ParseErrc::InvalidFormat);
+            }
+            buf[i] = static_cast<char>(text[i]);
+        }
+        return reopts::value_parser<Ulid, char>::parse(std::string_view{buf, text.size()});
+    }
+};
 
 int main() {
     using namespace boost::ut;
@@ -1131,6 +1201,77 @@ int main() {
         auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode=x"});
         expect(res.has_value());
         expect(res->rest.empty());
+    };
+
+    "custom_ulid_direct"_test = [] {
+        auto ok = reopts::parse_value<Ulid>("01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        expect(ok.has_value());
+        expect(ok->text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        // Wrong alphabet ('U' is not Crockford) and wrong length.
+        auto bad_alpha = reopts::parse_value<Ulid>("01J9ZQ7K5T3M8P2R6X0W4V6Y8U");
+        expect(!bad_alpha.has_value());
+        expect(bad_alpha.error() == reopts::ParseErrc::InvalidFormat);
+        auto bad_len = reopts::parse_value<Ulid>("01J9ZQ");
+        expect(!bad_len.has_value());
+        expect(bad_len.error() == reopts::ParseErrc::InvalidFormat);
+        // Empty never reaches the custom parser (consistent with built-ins).
+        auto empty = reopts::parse_value<Ulid>("");
+        expect(!empty.has_value());
+        expect(empty.error() == reopts::ParseErrc::EmptyValue);
+        // Wide delegates through an ASCII stack buffer, still no heap.
+        auto wok = reopts::parse_value<Ulid, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        expect(wok.has_value());
+        expect(wok->text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        auto wbad = reopts::parse_value<Ulid, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A!");
+        expect(!wbad.has_value());
+        expect(wbad.error() == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "custom_ulid_member"_test = [] {
+        auto res = parse<UlidArgs>({"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
+        expect(res.has_value());
+        expect(res->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        expect(res->input == "x");
+        // Spaced value works through the same lookahead as built-ins.
+        auto spaced = parse<UlidArgs>({"--id", "01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
+        expect(spaced.has_value());
+        expect(spaced->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        // A bad ULID reports the member spelling, like any InvalidFormat.
+        auto bad = parse<UlidArgs>({"--id=not-a-ulid", "--input=x"});
+        expect(!bad.has_value());
+        expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(bad.error().argv == "id");
+        // Plain custom members are required, like any other scalar.
+        auto missing = parse<UlidArgs>({"--input=x"});
+        expect(!missing.has_value());
+        expect(missing.error().code == reopts::ParseErrc::MissingRequiredParam);
+    };
+
+    "custom_ulid_wrappers"_test = [] {
+        // optional: absent and empty both clear, bad errors.
+        auto absent = parse<OptUlidArgs>({"--input=x"});
+        expect(absent.has_value());
+        expect(!absent->id.has_value());
+        auto empty = parse<OptUlidArgs>({"--id=", "--input=x"});
+        expect(empty.has_value());
+        expect(!empty->id.has_value());
+        auto bad = parse<OptUlidArgs>({"--id=xyz", "--input=x"});
+        expect(!bad.has_value());
+        expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
+        // vector: repeats accumulate, each element validated.
+        auto vec = parse<VecUlidArgs>(
+            {"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"}
+        );
+        expect(vec.has_value());
+        expect(vec->id.size() == 2ul);
+        expect(vec->id[0].text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        // Wide struct member.
+        wchar_t const* wargv[] = {L"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", L"--input=x"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto                            wres = reopts::detail::parse_struct<WUlidArgs>(span);
+        expect(wres.has_value());
+        expect(wres->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        expect(wres->input == L"x");
     };
 
     "parse_allocates_no_heap"_test = [] {

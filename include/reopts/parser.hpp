@@ -200,6 +200,24 @@ namespace reopts {
         }
     } // namespace detail
 
+    /// Customization point for user-defined scalar types (e.g. a ULID):
+    /// specialize `reopts::value_parser<T, Char>` for your type and each
+    /// character width you parse from. The library calls it from
+    /// `parse_value` — ahead of every built-in rule, but after the empty
+    /// check (so `optional<T>` still clears on empty without calling you)
+    /// — which makes it work for plain, `optional`, and `vector` members
+    /// alike. Failures surface as your returned `ParseErrc`
+    /// (`InvalidFormat` for a bad ULID, usually). Specializing is the
+    /// opt-in; unspecialized, `has_custom_parser` is false and parsing
+    /// falls through to the built-ins below.
+    template <typename T, typename Char>
+    struct value_parser;
+
+    template <typename T, typename Char>
+    concept has_custom_parser = requires(std::basic_string_view<Char> text) {
+        { value_parser<T, Char>::parse(text) } -> std::same_as<std::expected<T, ParseErrc>>;
+    };
+
     /// Generic value parser over `basic_string_view<C>`. Narrow (`char`)
     /// uses `from_chars` directly; wide (`wchar_t`) transcodes ASCII through
     /// a stack buffer (no heap) and reuses the narrow path for arithmetic,
@@ -213,8 +231,11 @@ namespace reopts {
                 return std::unexpected(ParseErrc::EmptyValue);
             }
         }
-        // Transparent borrow for the matching view type.
-        if constexpr (std::is_same_v<T, std::basic_string_view<Char>>) {
+        // User extension point first: a `value_parser<T, Char>`
+        // specialization wins over every built-in rule below.
+        if constexpr (has_custom_parser<T, Char>) {
+            return value_parser<T, Char>::parse(str);
+        } else if constexpr (std::is_same_v<T, std::basic_string_view<Char>>) {
             return str;
         } else if constexpr (std::is_constructible_v<T, std::basic_string_view<Char>>) {
             return T{str};
@@ -276,7 +297,8 @@ namespace reopts {
                 std::is_same_v<T, void>,
                 "Type is not parseable from argv of this character width: narrow string "
                 "types need char parsing, wide string types need wchar_t parsing "
-                "(for std::chrono members include <reopts/chrono.hpp>)"
+                "(for std::chrono members include <reopts/chrono.hpp>; for your own "
+                "types specialize reopts::value_parser<T, Char>)"
             );
         }
     }
