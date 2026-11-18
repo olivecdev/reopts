@@ -16,8 +16,14 @@ if(REOPTS_FUZZ_ENGINE)
         message(FATAL_ERROR "REOPTS_FUZZ_ENGINE needs GCC (-freflection is unimplemented in Clang)")
     endif()
 
+    if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)
+        message(FATAL_ERROR
+            "REOPTS_FUZZ_ENGINE needs GCC 16+ (-freflection, P2996); "
+            "got ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+    endif()
+
     add_executable(fuzz_parse fuzz_parse.cpp)
-    target_link_libraries(fuzz_parse PRIVATE reopts::reopts)
+    target_link_libraries(fuzz_parse PRIVATE reopts::reopts reopts_dev_warnings)
     target_compile_features(fuzz_parse PRIVATE cxx_std_26)
     # -freflection for the engine; sanitizers always on, coverage comes
     # from the compiler wrapper (afl-g++-fast) when used.
@@ -32,7 +38,7 @@ else()
 
     function(add_fuzz_harness name)
         add_executable(${name} ${name}.cpp)
-        target_link_libraries(${name} PRIVATE reopts::reopts)
+        target_link_libraries(${name} PRIVATE reopts::reopts reopts_dev_warnings)
         target_compile_features(${name} PRIVATE cxx_std_26)
         target_compile_options(${name} PRIVATE
             -g -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined

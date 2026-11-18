@@ -20,6 +20,7 @@ project(reopts VERSION 0.0.1
 
 option(REOPTS_BUILD_TESTS "Build reopts tests" ${PROJECT_IS_TOP_LEVEL})
 option(REOPTS_FUZZ "Build fuzzing harnesses (Clang libFuzzer tiers, or the GNU engine tier with REOPTS_FUZZ_ENGINE)" OFF)
+option(REOPTS_WERROR "Treat warnings as errors in reopts' own targets (tests, fuzz harnesses)" OFF)
 add_library(reopts INTERFACE)
 add_library(reopts::reopts ALIAS reopts)
 
@@ -38,7 +39,18 @@ target_sources(reopts INTERFACE
 )
 target_compile_features(reopts INTERFACE cxx_std_26)
 
+# Private warning set for our own targets (tests, fuzz harnesses) — never
+# linked to the INTERFACE target, so consumers are unaffected.
+add_library(reopts_dev_warnings INTERFACE)
+target_compile_options(reopts_dev_warnings INTERFACE
+    $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wall;-Wextra>
+    $<$<CXX_COMPILER_ID:MSVC>:/W4>
+    $<$<AND:$<BOOL:${REOPTS_WERROR}>,$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>>:-Werror>
+    $<$<AND:$<BOOL:${REOPTS_WERROR}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
+)
+
 include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 install(TARGETS reopts
     EXPORT reoptsTargets
@@ -48,6 +60,18 @@ install(TARGETS reopts
 install(EXPORT reoptsTargets
     FILE reoptsConfig.cmake
     NAMESPACE reopts::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/reopts
+)
+
+# Version file so `find_package(reopts <version> CONFIG)` resolves.
+# Header-only: ARCH_INDEPENDENT is correct (and avoids multiarch mismatch).
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY AnyNewerVersion
+    ARCH_INDEPENDENT
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/reopts
 )
 
@@ -68,9 +92,17 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
     )
 endif()
 
+# The engine is P2996 throughout: without reflection the test TUs fail
+# with pages of template errors (Clang rejects even the `-freflection`
+# flag outright). Fail here, in one sentence, instead.
 if(REOPTS_BUILD_TESTS)
+    if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+            CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16))
+        message(FATAL_ERROR
+            "REOPTS_BUILD_TESTS needs GCC 16+ (-freflection, P2996); "
+            "got ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+    endif()
     include(CTest)
-    enable_testing()
     add_subdirectory(tests)
 endif()
 

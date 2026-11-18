@@ -595,6 +595,8 @@ namespace reopts {
             );
             return BasicParamSpec<Char>{
                 .name         = std::string_view{},
+                .short_names  = std::string_view{},
+                .alt_names    = {},
                 .is_required  = false,
                 .is_counter   = false,
                 .takes_value  = false,
@@ -712,7 +714,6 @@ namespace reopts {
 
         template <typename Struct, typename Style, std::meta::info Member, typename Char>
         consteval BasicParamSpec<Char> make_spec_sub(std::false_type /*is_subcommand*/) {
-            using MemberType       = typename[:type_of(Member):];
             constexpr bool span_member =
                 member_is_trailing_span<Member, char>() || member_is_trailing_span<Member, wchar_t>();
             return make_spec_for<Struct, Style, Member, Char>(std::bool_constant<span_member>{});
@@ -721,7 +722,6 @@ namespace reopts {
         template <typename Struct, typename Style, std::meta::info Member, typename Char>
         consteval BasicParamSpec<Char> make_spec() {
             using MemberType       = typename[:type_of(Member):];
-            constexpr bool counter = is_counter(Member);
             constexpr bool boolean = is_bool_flag<MemberType>::value;
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);

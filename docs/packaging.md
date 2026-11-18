@@ -18,6 +18,7 @@ What lands under `<prefix>`:
 |---|---|
 | `include/reopts/*.hpp`, `include/reopts/detail/*.hpp` | the library (single `FILE_SET HEADERS`) |
 | `lib[64]/cmake/reopts/reoptsConfig.cmake` | classic CMake-script export (`reopts::reopts`) |
+| `lib[64]/cmake/reopts/reoptsConfigVersion.cmake` | version file (`find_package(reopts 0.0.1 CONFIG)`; `ARCH_INDEPENDENT`, header-only) |
 | `lib[64]/cps/reopts/reopts.cps` | CPS package file (see below; CMake ≥ 4.3 only) |
 
 ## Consuming via CMake

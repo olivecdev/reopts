@@ -1,29 +1,22 @@
 find_package(ut REQUIRED)
 
-add_executable(reopts_chunk_words_tests test_chunk_words.cpp)
-target_link_libraries(reopts_chunk_words_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_chunk_words_tests PRIVATE cxx_std_26)
-add_test(NAME reopts_chunk_words_tests COMMAND reopts_chunk_words_tests)
+# One stanza per suite: reflection TUs (parse/help/subcommand) need
+# -freflection, the lexer TUs stay reflection-free. Requirement is explicit
+# per target instead of per directory, so a future non-reflection suite
+# cannot silently inherit the flag (or miss it).
+function(add_reopts_test name source)
+    cmake_parse_arguments(ARG "REFLECTION" "" "" ${ARGN})
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
+    target_compile_features(${name} PRIVATE cxx_std_26)
+    if(ARG_REFLECTION)
+        target_compile_options(${name} PRIVATE -freflection)
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
 
-add_executable(reopts_lexer_tests test_lexer.cpp)
-target_link_libraries(reopts_lexer_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_lexer_tests PRIVATE cxx_std_26)
-add_test(NAME reopts_lexer_tests COMMAND reopts_lexer_tests)
-
-add_executable(reopts_parse_struct_tests test_parse_struct.cpp)
-target_link_libraries(reopts_parse_struct_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_parse_struct_tests PRIVATE cxx_std_26)
-target_compile_options(reopts_parse_struct_tests PRIVATE -freflection)
-add_test(NAME reopts_parse_struct_tests COMMAND reopts_parse_struct_tests)
-
-add_executable(reopts_help_tests test_help.cpp)
-target_link_libraries(reopts_help_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_help_tests PRIVATE cxx_std_26)
-target_compile_options(reopts_help_tests PRIVATE -freflection)
-add_test(NAME reopts_help_tests COMMAND reopts_help_tests)
-
-add_executable(reopts_subcommand_tests test_subcommand.cpp)
-target_link_libraries(reopts_subcommand_tests PRIVATE Boost::ut reopts::reopts)
-target_compile_features(reopts_subcommand_tests PRIVATE cxx_std_26)
-target_compile_options(reopts_subcommand_tests PRIVATE -freflection)
-add_test(NAME reopts_subcommand_tests COMMAND reopts_subcommand_tests)
+add_reopts_test(reopts_chunk_words_tests test_chunk_words.cpp)
+add_reopts_test(reopts_lexer_tests test_lexer.cpp)
+add_reopts_test(reopts_parse_struct_tests test_parse_struct.cpp REFLECTION)
+add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
+add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)

@@ -13,6 +13,7 @@
             "generator": "Unix Makefiles",
             "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
                 "REOPTS_BUILD_TESTS": "ON",
                 "REOPTS_FUZZ": "OFF"
             }
@@ -24,6 +25,7 @@
             "generator": "Unix Makefiles",
             "binaryDir": "${sourceDir}/build-fuzz",
             "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_CXX_COMPILER": "clang++",
                 "REOPTS_BUILD_TESTS": "OFF",
                 "REOPTS_FUZZ": "ON"
@@ -36,6 +38,7 @@
             "generator": "Unix Makefiles",
             "binaryDir": "${sourceDir}/build-fuzz-afl",
             "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_CXX_COMPILER": "afl-g++-fast",
                 "REOPTS_BUILD_TESTS": "OFF",
                 "REOPTS_FUZZ": "ON",
@@ -55,6 +58,15 @@
         {
             "name": "fuzz-afl",
             "configurePreset": "fuzz-afl"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "default",
+            "configurePreset": "default",
+            "output": {
+                "outputOnFailure": true
+            }
         }
     ]
 }

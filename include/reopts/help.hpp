@@ -221,15 +221,6 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
         }
         return false;
     }();
-    bool const has_positionals = [&] {
-        for (auto const& e : entries) {
-            if (e.is_positional() || e.is_span) {
-                return true;
-            }
-        }
-        return false;
-    }();
-
     // Spelling column, one string per entry, in declaration order.
     std::array<std::string, entries.size()> spellings{};
     for (std::size_t i = 0; i < entries.size(); ++i) {
