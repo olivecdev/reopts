@@ -53,10 +53,15 @@ namespace reopts {
         { Style::convert_identifier_to_cli_case(id) } -> std::same_as<std::basic_string<Char>>;
     };
 
-    /// Full CLI style: naming + default runtime lexer alphabet for `Char`.
+    /// Full CLI style: naming + default runtime lexer alphabet + negation
+    /// spelling for `Char`. An empty `negation_prefix` means the style
+    /// offers no negation (a negation annotation under it is an error).
     template <typename Style, typename Char>
     concept CliStyle = NamingStyle<Style, Char> && requires {
         { Style::template lexer_config<Char>() } -> std::same_as<BasicLexerConfig<Char>>;
+        {
+            Style::template negation_prefix<Char>()
+        } -> std::same_as<std::basic_string_view<Char>>;
     };
 
     /// Char-agnostic strict number check (whole view must parse; `42abc` is

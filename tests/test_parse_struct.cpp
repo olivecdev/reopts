@@ -71,6 +71,37 @@ namespace {
         [[= reopts::Pos]] std::string_view dst;
     };
 
+    struct FlagArgs {
+        [[= reopts::No]] bool sync  = false;
+        bool                 force = true;
+        std::string          input;
+    };
+
+    struct FlagPosArgs {
+        [[= reopts::No]] bool           flag = false;
+        [[= reopts::Pos]] std::string_view file;
+    };
+
+    struct ExplicitBoolArgs {
+        [[= reopts::Explicit]] [[= reopts::No]] bool sync = false;
+        std::string                                     input;
+    };
+
+    struct OptBoolArgs {
+        [[= reopts::No]] std::optional<bool> sync;
+        std::string                          input;
+    };
+
+    struct CacheArgs {
+        [[= reopts::No]] bool cache = true;
+        std::string            input;
+    };
+
+    struct WFlagArgs {
+        [[= reopts::No]] bool sync = false;
+        std::wstring           input;
+    };
+
     struct WServerArgs {
         std::wstring input_path;
         int          count = 0;
@@ -288,6 +319,166 @@ int main() {
         expect(res.error().argv == "verbosity");
     };
 
+    "flag_bare_sets_true"_test = [] {
+        auto res = parse<FlagArgs>({"--input=a", "--sync"});
+        expect(res.has_value());
+        expect(res->sync == true);
+        expect(res->input == "a");
+    };
+
+    "flag_absent_keeps_default"_test = [] {
+        auto res = parse<FlagArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(res->sync == false);
+        expect(res->force == true);
+        expect(res->input == "a");
+    };
+
+    "flag_does_not_claim_positional"_test = [] {
+        // The flag must not eat "out.txt" as a spaced value.
+        auto res = parse<FlagPosArgs>({"--flag", "out.txt"});
+        expect(res.has_value());
+        expect(res->flag == true);
+        expect(res->file == "out.txt");
+    };
+
+    "flag_rejects_inline_value"_test = [] {
+        auto res = parse<FlagArgs>({"--input=a", "--sync=true"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "sync");
+    };
+
+    "flag_spaced_true_is_not_a_value"_test = [] {
+        // No consumption: "true" stays a positional and has nowhere to go.
+        auto res = parse<FlagArgs>({"--sync", "true", "--input=a"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+        expect(res.error().argv == "true");
+    };
+
+    "explicit_bool_bare_is_true"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--sync"});
+        expect(res.has_value());
+        expect(res->sync == true);
+    };
+
+    "explicit_bool_inline_false"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--sync=false"});
+        expect(res.has_value());
+        expect(res->sync == false);
+    };
+
+    "explicit_bool_spaced_value"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--sync", "off"});
+        expect(res.has_value());
+        expect(res->sync == false);
+    };
+
+    "explicit_bool_bad_literal"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--sync=maybe"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "sync");
+    };
+
+    "opt_bool_absent_is_nullopt"_test = [] {
+        auto res = parse<OptBoolArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(!res->sync.has_value());
+    };
+
+    "opt_bool_bare_engages_true"_test = [] {
+        auto res = parse<OptBoolArgs>({"--input=a", "--sync"});
+        expect(res.has_value());
+        expect(res->sync.has_value());
+        expect(res->sync.value() == true);
+    };
+
+    "opt_bool_rejects_inline_value"_test = [] {
+        auto res = parse<OptBoolArgs>({"--input=a", "--sync=false"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "sync");
+    };
+
+    "flag_cmdline_raw"_test = [] {
+        auto res = reopts::parse_cmdline<FlagArgs>(std::string_view{"--input=a --sync"});
+        expect(res.has_value());
+        expect(res->sync == true);
+        expect(res->input == "a");
+    };
+
+    "negatable_negated_sets_false"_test = [] {
+        auto res = parse<FlagArgs>({"--input=a", "--sync", "--no-sync"});
+        expect(res.has_value());
+        expect(res->sync == false);
+        auto res2 = parse<FlagArgs>({"--no-sync", "--input=a"});
+        expect(res2.has_value());
+        expect(res2->sync == false);
+    };
+
+    "negatable_negated_rejects_value"_test = [] {
+        auto res = parse<FlagArgs>({"--input=a", "--no-sync=x"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "no-sync");
+    };
+
+    "negation_unknown_without_annotation"_test = [] {
+        // `force` is a plain bool: only the positive spelling exists.
+        auto res = parse<FlagArgs>({"--input=a", "--no-force"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "no-force");
+    };
+
+    "negatable_does_not_claim_positional"_test = [] {
+        auto res = parse<FlagPosArgs>({"--no-flag", "out.txt"});
+        expect(res.has_value());
+        expect(res->flag == false);
+        expect(res->file == "out.txt");
+    };
+
+    "explicit_negatable_negated"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--no-sync"});
+        expect(res.has_value());
+        expect(res->sync == false);
+    };
+
+    "explicit_negatable_negated_rejects_value"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--input=a", "--no-sync=false"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "no-sync");
+    };
+
+    "explicit_negatable_negated_leaves_spaced_alone"_test = [] {
+        auto res = parse<ExplicitBoolArgs>({"--no-sync", "false", "--input=a"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+        expect(res.error().argv == "false");
+    };
+
+    "opt_bool_negatable_negated"_test = [] {
+        auto res = parse<OptBoolArgs>({"--input=a", "--no-sync"});
+        expect(res.has_value());
+        expect(res->sync.has_value());
+        expect(res->sync.value() == false);
+    };
+
+    "default_true_negatable"_test = [] {
+        auto absent = parse<CacheArgs>({"--input=a"});
+        expect(absent.has_value());
+        expect(absent->cache == true);
+        auto off = parse<CacheArgs>({"--input=a", "--no-cache"});
+        expect(off.has_value());
+        expect(off->cache == false);
+        auto on = parse<CacheArgs>({"--input=a", "--no-cache", "--cache"});
+        expect(on.has_value());
+        expect(on->cache == true);
+    };
+
     "parse_allocates_no_heap"_test = [] {
         // Stack array, not the vector-based helper: the helper itself allocates.
         char const*                  argv[] = {"--input=hello", "--count=42"};
@@ -333,6 +524,24 @@ int main() {
             expect(!res.has_value());
             expect(res.error().code == reopts::ParseErrc::InvalidParam);
             expect(res.error().argv == L"bogus");
+        }
+        // Wide presence-only bool flag.
+        {
+            wchar_t const*                  wargv[] = {L"--sync", L"--input=a"};
+            std::span<wchar_t const* const> span{wargv, 2};
+            auto res = reopts::parse_struct<WFlagArgs>(span);
+            expect(res.has_value());
+            expect(res->sync == true);
+            expect(res->input == L"a");
+        }
+        // Wide negated bool flag.
+        {
+            wchar_t const*                  wargv[] = {L"--no-sync", L"--input=a"};
+            std::span<wchar_t const* const> span{wargv, 2};
+            auto res = reopts::parse_struct<WFlagArgs>(span);
+            expect(res.has_value());
+            expect(res->sync == false);
+            expect(res->input == L"a");
         }
     };
 

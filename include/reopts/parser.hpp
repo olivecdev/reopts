@@ -59,6 +59,14 @@ namespace reopts {
     template <typename T>
     struct is_optional<std::optional<T>> : std::true_type {};
 
+    /// Presence-only flag detection: plain `bool` or `std::optional<bool>`.
+    /// Other types (including `std::vector<bool>`) are value params.
+    template <typename T>
+    struct is_bool_flag : std::is_same<T, bool> {};
+
+    template <typename T>
+    struct is_bool_flag<std::optional<T>> : std::is_same<T, bool> {};
+
     template <typename T>
     concept parseable_from_chars = requires(std::string_view str, T& value) {
         {
@@ -284,6 +292,18 @@ namespace reopts {
             }
             return out;
         }
+
+        /// Negation prefix for negatable bools (`--no-sync`): ASCII by
+        /// construction, so wide tokens match via ASCII widening. Empty
+        /// would mean the style offers no negation at all.
+        template <typename Char>
+        static constexpr std::basic_string_view<Char> negation_prefix() {
+            if constexpr (std::is_same_v<Char, char>) {
+                return std::string_view{"no-"};
+            } else {
+                return std::wstring_view{L"no-"};
+            }
+        }
     };
 
     static_assert(NamingStyle<GNUStyle, char>);
@@ -308,12 +328,36 @@ namespace reopts {
 
     static constexpr auto Count = Counter{};
 
+    /// Opt-in for `bool` (or `std::optional<bool>`) members that accept an
+    /// explicit value (`--sync=false`, `--sync false`) in addition to bare
+    /// presence (`--sync` means `true`). Plain bools are presence-only
+    /// flags: they never consume a following argument and reject `=value`.
+    struct ExplicitValue {};
+
+    static constexpr auto Explicit = ExplicitValue{};
+
+    /// Opt-in negation for `bool` (or `std::optional<bool>`) members:
+    /// `--no-<name>` sets `false`. The `no-` prefix itself lives in the
+    /// CLI style (`Style::negation_prefix`), not here; the negated form
+    /// never takes a value.
+    struct Negatable {};
+
+    static constexpr auto No = Negatable{};
+
     consteval bool is_positional(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Positional).size() > 0;
     }
 
     consteval bool is_counter(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Counter).size() > 0;
+    }
+
+    consteval bool has_explicit_value(std::meta::info member) {
+        return std::meta::annotations_of_with_type(member, ^^ExplicitValue).size() > 0;
+    }
+
+    consteval bool is_negatable(std::meta::info member) {
+        return std::meta::annotations_of_with_type(member, ^^Negatable).size() > 0;
     }
 
     consteval bool has_short_names(std::meta::info member) {
@@ -341,7 +385,17 @@ namespace reopts {
         std::span<std::string_view> alt_names;
         bool                        is_required;
         bool                        is_counter;
-        ParseErrc (*func)(void* aggregate, std::basic_string_view<Char> value) = nullptr;
+        // False for presence-only params (plain bool flags, counters):
+        // bare presence carries the value, `=value` is rejected, and the
+        // parser never consumes a following argument as the value.
+        bool                        takes_value;
+        // Synthesized negated spelling (`no-<name>`) for
+        // `[[=Negatable]]` bools; empty when N/A. Narrow immortal
+        // storage like `name`; wide tokens match via ASCII widening.
+        std::string_view            negated_name;
+        ParseErrc (*func)(
+            void* aggregate, std::basic_string_view<Char> value, bool negated
+        ) = nullptr;
 
         constexpr bool is_positional() const {
             return name.empty() && short_names.empty() && alt_names.empty();
@@ -353,7 +407,9 @@ namespace reopts {
 
     namespace detail {
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_named(void* aggregate, std::basic_string_view<Char> value) {
+        ParseErrc assign_named(
+            void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
+        ) {
             using MemberType = typename[:type_of(Member):];
             auto result      = parse_value<MemberType, Char>(value);
             if (!result) {
@@ -364,9 +420,37 @@ namespace reopts {
         }
 
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_counter(void* aggregate, std::basic_string_view<Char>) {
+        ParseErrc assign_counter(
+            void* aggregate, std::basic_string_view<Char>, bool /*negated*/
+        ) {
             ++(static_cast<Struct*>(aggregate)->[:Member:]);
             return ParseErrc{};
+        }
+
+        // Presence-only bool flag: the parser rejects inline `=value`
+        // before calling, so bare presence carries the value — `true` for
+        // the plain spelling, `false` for the negated one. The match site
+        // decides; this one func serves both. Works for `bool` and
+        // `std::optional<bool>` (engages with the decided value).
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_flag(
+            void* aggregate, std::basic_string_view<Char>, bool negated
+        ) {
+            static_cast<Struct*>(aggregate)->[:Member:] = !negated;
+            return ParseErrc{};
+        }
+
+        // Bool with [[=ExplicitValue]]: bare presence means `true` (or
+        // `false` when negated), an attached or spaced value parses as a
+        // bool literal.
+        template <typename Struct, std::meta::info Member, typename Char>
+        ParseErrc assign_explicit_bool(
+            void* aggregate, std::basic_string_view<Char> value, bool negated
+        ) {
+            if (value.empty()) {
+                return assign_flag<Struct, Member, Char>(aggregate, value, negated);
+            }
+            return assign_named<Struct, Member, Char>(aggregate, value, negated);
         }
 
         template <typename Style, std::meta::info Member>
@@ -378,16 +462,61 @@ namespace reopts {
             };
         }
 
+        // Synthesized `--<negation_prefix><name>` spelling for
+        // `[[=Negatable]]` bools. Narrow immortal storage like `cli_name_of`
+        // (the prefix is ASCII by construction); wide tokens match via
+        // ASCII widening. The concatenated string is only ever a temporary
+        // feeding `define_static_string` — never a named constexpr
+        // variable, since `std::string` is not a literal type.
+        template <typename Style, std::meta::info Member>
+        consteval std::string_view negated_cli_name_of() {
+            constexpr std::string_view prefix = Style::template negation_prefix<char>();
+            constexpr std::string_view id     = std::meta::identifier_of(Member);
+            constexpr std::size_t      n =
+                prefix.size() + Style::convert_identifier_to_cli_case(id).size();
+            return std::string_view{
+                std::define_static_string(
+                    std::string{prefix} + Style::convert_identifier_to_cli_case(id)
+                ),
+                n
+            };
+        }
+
         template <typename Struct, typename Style, std::meta::info Member, typename Char>
         consteval BasicParamSpec<Char> make_spec() {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool counter = is_counter(Member);
+            constexpr bool boolean = is_bool_flag<MemberType>::value;
+            constexpr bool explicit_value = has_explicit_value(Member);
+            constexpr bool negatable = is_negatable(Member);
+            static_assert(
+                !explicit_value || boolean,
+                "ExplicitValue applies only to bool (or optional<bool>) members"
+            );
+            static_assert(
+                !negatable || boolean,
+                "Negatable applies only to bool (or optional<bool>) members"
+            );
+            static_assert(
+                !negatable || !Style::template negation_prefix<char>().empty(),
+                "This CLI style offers no negation (empty negation_prefix); "
+                "Negatable cannot be used with it"
+            );
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
+                static_assert(
+                    !explicit_value,
+                    "Positional bools already take values; ExplicitValue is meaningless"
+                );
+                static_assert(
+                    !negatable, "Positional params have no name to negate"
+                );
                 return BasicParamSpec<Char>{
                     .name        = std::string_view{},
                     .is_required = is_required_member_v<MemberType>,
                     .is_counter  = false,
+                    .takes_value = true,
+                    .negated_name = std::string_view{},
                     .func        = &assign_named<Struct, Member, Char>,
                 };
             } else {
@@ -397,15 +526,26 @@ namespace reopts {
                         "Counter members must have a non-bool integral type"
                     );
                 }
-                auto setter = &assign_named<Struct, Member, Char>;
+                // Plain bool: presence-only flag. ExplicitValue bool:
+                // presence means true, values parse as bool literals.
+                // Either kind may additionally offer `--no-<name>`.
+                constexpr bool flag = boolean && !explicit_value;
+                auto setter         = &assign_named<Struct, Member, Char>;
                 if constexpr (counter) {
                     setter = &assign_counter<Struct, Member, Char>;
+                } else if constexpr (flag) {
+                    setter = &assign_flag<Struct, Member, Char>;
+                } else if constexpr (explicit_value) {
+                    setter = &assign_explicit_bool<Struct, Member, Char>;
                 }
                 return BasicParamSpec<Char>{
                     .name        = cli_name_of<Style, Member>(),
                     .is_required = is_required_member_v<MemberType> && !counter,
                     .is_counter  = counter,
-                    .func        = setter,
+                    .takes_value = !flag && !counter,
+                    .negated_name =
+                        negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
+                    .func = setter,
                 };
             }
         }
@@ -423,6 +563,52 @@ namespace reopts {
             }
             return specs;
         }
+
+        // True when two specs claim the same spelling through any of
+        // their names, aliases, or synthesized negated names. Empty
+        // spellings (e.g. positional specs' names) never collide.
+        template <typename Char>
+        consteval bool spec_spellings_overlap(
+            BasicParamSpec<Char> const& a, BasicParamSpec<Char> const& b
+        ) {
+            auto eq = [](std::string_view x, std::string_view y) constexpr {
+                return !x.empty() && x == y;
+            };
+            if (eq(a.name, b.name) || eq(a.name, b.negated_name) ||
+                eq(a.negated_name, b.name) || eq(a.negated_name, b.negated_name)) {
+                return true;
+            }
+            for (std::string_view alt : a.alt_names) {
+                if (eq(alt, b.name) || eq(alt, b.negated_name)) {
+                    return true;
+                }
+                for (std::string_view balt : b.alt_names) {
+                    if (!alt.empty() && alt == balt) {
+                        return true;
+                    }
+                }
+            }
+            for (std::string_view balt : b.alt_names) {
+                if (eq(balt, a.name) || eq(balt, a.negated_name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        template <typename Char, std::size_t N>
+        consteval bool has_duplicate_spellings(
+            std::array<BasicParamSpec<Char>, N> const& specs
+        ) {
+            for (std::size_t i = 0; i < N; ++i) {
+                for (std::size_t j = i + 1; j < N; ++j) {
+                    if (spec_spellings_overlap(specs[i], specs[j])) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
     } // namespace detail
 
     template <typename Struct, typename Style, typename Char, typename Lex>
@@ -430,6 +616,15 @@ namespace reopts {
         Lex lexer, std::size_t arg_count
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+        // Negation synthesizes spellings (`no-<name>`), so collisions that
+        // used to be merely unlikely (e.g. `no_cache` vs. negatable
+        // `cache`) are now reachable: fail the build instead of routing
+        // by match order.
+        static_assert(
+            !detail::has_duplicate_spellings(specs),
+            "Duplicate CLI spelling across params: names, aliases, and "
+            "negated names must be unique"
+        );
         if (arg_count == 0) {
             return std::expected<Struct, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
@@ -453,18 +648,41 @@ namespace reopts {
                         return detail::ascii_equal(alt, token.name);
                     });
                 });
+                // Second pass: negated spelling (`--no-sync`) of a
+                // `[[=Negatable]]` bool. Explicit members always win
+                // because the first pass runs first.
+                bool negated = false;
+                if (spec == specs.end()) {
+                    spec = std::ranges::find_if(specs, [&](auto const& s) {
+                        return !s.negated_name.empty() &&
+                               detail::ascii_equal(s.negated_name, token.name);
+                    });
+                    negated = (spec != specs.end());
+                }
                 if (spec == specs.end()) {
                     return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, ParseErrc::InvalidParam, token.name
                     );
                 }
-                if (spec->is_counter) {
+                // The negated form never takes a value (`--no-sync=x` is
+                // not double negation, it is an error).
+                if (negated && token.has_value) {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, ParseErrc::InvalidFormat, token.name
+                    );
+                }
+                // Presence-only params (counters, plain bool flags): bare
+                // presence carries the value, `=value` is rejected, and the
+                // next argument is never consumed. The lexer stays
+                // type-ignorant; the spec decides here in the parser. The
+                // same func delivers true/false via the `negated` bit.
+                if (spec->is_counter || !spec->takes_value) {
                     if (token.has_value) {
                         return std::expected<Struct, BasicParseError<Char>>(
                             std::unexpect, ParseErrc::InvalidFormat, token.name
                         );
                     }
-                    if (auto errc = spec->func(&result, value); errc != ParseErrc{}) {
+                    if (auto errc = spec->func(&result, value, negated); errc != ParseErrc{}) {
                         return std::expected<Struct, BasicParseError<Char>>(
                             std::unexpect, errc, token.name
                         );
@@ -472,7 +690,9 @@ namespace reopts {
                     seen[static_cast<std::size_t>(spec - specs.begin())] = true;
                     continue;
                 }
-                if (!token.has_value) {
+                // Negated value-taking bools (`[[=Explicit]] [[=No]]`)
+                // behave like bare presence: no lookahead theft.
+                if (!token.has_value && !negated) {
                     auto nxt = it;
                     ++nxt;
                     if (nxt != lexer.end() && nxt->kind == BasicToken<Char>::Kind::Positional) {
@@ -480,7 +700,7 @@ namespace reopts {
                         value = it->value;
                     }
                 }
-                if (auto errc = spec->func(&result, value); errc != ParseErrc{}) {
+                if (auto errc = spec->func(&result, value, negated); errc != ParseErrc{}) {
                     return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, errc, token.name
                     );
@@ -501,7 +721,7 @@ namespace reopts {
                         std::unexpect, ParseErrc::TrailingArgsNotSupported, token.value
                     );
                 }
-                if (auto errc = specs[idx].func(&result, token.value); errc != ParseErrc{}) {
+                if (auto errc = specs[idx].func(&result, token.value, false); errc != ParseErrc{}) {
                     return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, errc, token.value
                     );

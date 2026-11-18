@@ -21,6 +21,15 @@ namespace {
         }
     }
 
+    template <typename C>
+    static constexpr std::basic_string_view<C> no_prefix() {
+        if constexpr (std::is_same_v<C, char>) {
+            return std::string_view{"no-"};
+        } else {
+            return std::wstring_view{L"no-"};
+        }
+    }
+
     struct GnuStyle {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
@@ -32,6 +41,11 @@ namespace {
         }
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
         }
     };
 
@@ -51,6 +65,11 @@ namespace {
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
+        }
     };
 
     struct NoShortStyle {
@@ -68,6 +87,11 @@ namespace {
         }
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
         }
     };
 
@@ -87,6 +111,11 @@ namespace {
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
+        }
     };
 
     struct SlashStyle {
@@ -105,6 +134,11 @@ namespace {
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
+        }
     };
 
     struct EmptyLongStyle {
@@ -122,6 +156,11 @@ namespace {
         }
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
         }
     };
 
@@ -145,6 +184,11 @@ namespace {
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
+        }
     };
 
     // Limited Taskwarrior surface: bare words (`add`, `modify`), ID filters
@@ -167,6 +211,11 @@ namespace {
         }
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return no_prefix<C>();
         }
     };
 
