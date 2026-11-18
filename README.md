@@ -81,6 +81,9 @@ your parsing function, it just calls it.
 enums as choices, subcommands as variants — GNU style by default.
 - **Help included**: `[[=reopts::Help{"..."}]]` + `help_message<T>("prog")`, with a translator
 seam for localization that never couples the library to gettext.
+- **Fast to compile and run**: on the probe CLI, translation units compile in
+2.7s vs 4.6s and parse in 567ns vs 3763ns against lyra — see
+[`docs/bench.md`](docs/bench.md) for methodology, tables, and caveats.
 - **Thoughtful compilation design**: the token loop is shared across all structs in a TU
 (~0.16s marginal per parsed struct); chrono support lives in its own header so TUs that
 don't need it don't pay ~0.7s for `<chrono>` + `<spanstream>`. Best used as an
@@ -115,8 +118,9 @@ See [`docs/api.md`](docs/api.md) for the full reference, [`docs/parser.md`](docs
 and [`docs/lexer.md`](docs/lexer.md) for the engine internals, [`docs/fuzzing.md`](docs/fuzzing.md)
 for the fuzzing setup, [`docs/nix.md`](docs/nix.md) for the nix devshell,
 [`docs/api.md`](docs/api.md#custom-value-types-value_parser) for custom
-value types, and [`docs/packaging.md`](docs/packaging.md) for install /
-`find_package` / CPS export.
+value types, [`docs/packaging.md`](docs/packaging.md) for install /
+`find_package` / CPS export, and [`docs/bench.md`](docs/bench.md) for the
+lyra compile-time/runtime comparison.
 
 ## Annotations
 
