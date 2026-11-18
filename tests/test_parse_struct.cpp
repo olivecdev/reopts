@@ -103,9 +103,30 @@ namespace {
         std::string              input;
     };
 
+    struct ViewVecArgs {
+        std::vector<std::string_view> include;
+        std::string                   input;
+    };
+
+    struct PosIdArgs {
+        [[=reopts::Pos]] std::vector<unsigned> ids;
+        std::string                            cmd;
+    };
+
+    struct PosFileIdsArgs {
+        [[=reopts::Pos]] std::string_view      file;
+        [[=reopts::Pos]] std::vector<unsigned> ids;
+        std::string                            cmd;
+    };
+
     struct WMultiArgs {
         std::vector<std::wstring> include;
         std::wstring              input;
+    };
+
+    struct WViewVecArgs {
+        std::vector<std::wstring_view> include;
+        std::wstring                   input;
     };
 
     struct DateArgs {
@@ -537,6 +558,48 @@ int main() {
         expect(res.error().argv == "numbers");
     };
 
+    "vector_string_view_borrows"_test = [] {
+        auto res = parse<ViewVecArgs>({"--input=a", "--include=x", "--include", "y"});
+        expect(res.has_value());
+        expect(res->include == std::vector<std::string_view>{"x", "y"});
+        expect(res->input == "a");
+    };
+
+    "vector_string_view_absent_is_empty"_test = [] {
+        auto res = parse<ViewVecArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(res->include.empty());
+    };
+
+    "positional_vector_accumulates"_test = [] {
+        // Taskwarrior-style ID lists: bare positionals collect in order.
+        auto res = parse<PosIdArgs>({"1", "2", "3", "--cmd=mod"});
+        expect(res.has_value());
+        expect(res->ids == std::vector<unsigned>{1u, 2u, 3u});
+        expect(res->cmd == "mod");
+    };
+
+    "positional_vector_after_scalar"_test = [] {
+        auto res = parse<PosFileIdsArgs>({"a.txt", "1", "2", "--cmd=mod"});
+        expect(res.has_value());
+        expect(res->file == "a.txt");
+        expect(res->ids == std::vector<unsigned>{1u, 2u});
+        expect(res->cmd == "mod");
+    };
+
+    "positional_vector_bad_element"_test = [] {
+        auto res = parse<PosIdArgs>({"1", "x", "--cmd=mod"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "x");
+    };
+
+    "positional_vector_absent_is_empty"_test = [] {
+        auto res = parse<PosIdArgs>({"--cmd=mod"});
+        expect(res.has_value());
+        expect(res->ids.empty());
+    };
+
     "chrono_happy"_test = [] {
         using namespace std::chrono;
         auto res = parse<DateArgs>({"--input=a", "--date=2026-11-18"});
@@ -684,6 +747,15 @@ int main() {
             auto res = reopts::parse_struct<WMultiArgs>(span);
             expect(res.has_value());
             expect(res->include == std::vector<std::wstring>{L"a", L"b"});
+            expect(res->input == L"c");
+        }
+        // Wide repeated borrowed views (wmain style).
+        {
+            wchar_t const* wargv[] = {L"--include=a", L"--include", L"b", L"--input=c"};
+            std::span<wchar_t const* const> span{wargv, 4};
+            auto res = reopts::parse_struct<WViewVecArgs>(span);
+            expect(res.has_value());
+            expect(res->include == std::vector<std::wstring_view>{L"a", L"b"});
             expect(res->input == L"c");
         }
         // Wide chrono value.

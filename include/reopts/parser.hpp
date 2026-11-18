@@ -215,7 +215,11 @@ namespace reopts {
                 return std::unexpected(res.error());
             }
         } else {
-            static_assert(std::is_same_v<T, void>, "Type is not parseable from chars");
+            static_assert(
+                std::is_same_v<T, void>,
+                "Type is not parseable from argv of this character width: narrow string "
+                "types need char parsing, wide string types need wchar_t parsing"
+            );
         }
     }
 
@@ -473,6 +477,12 @@ namespace reopts {
         // never match (empty name, skipped in positional fill); the span
         // is assigned directly post-parse.
         bool                        is_span;
+        // True for vector specs: each occurrence appends instead of
+        // overwriting. Named repeats accumulate across matches; a
+        // positional vector is never marked seen, so it keeps consuming
+        // every positional from its declaration order onward (strict
+        // order: positionals must appear in struct order).
+        bool                        repeating;
         ParseErrc (*func)(
             void* aggregate, std::basic_string_view<Char> value, bool negated
         ) = nullptr;
@@ -677,6 +687,7 @@ namespace reopts {
                 .takes_value  = false,
                 .negated_name = std::string_view{},
                 .is_span      = true,
+                .repeating    = false,
                 .func         = &assign_span_capture<Struct, Member, Char>,
             };
         }
@@ -704,6 +715,7 @@ namespace reopts {
                     .takes_value = true,
                     .negated_name = std::string_view{},
                     .is_span     = false,
+                    .repeating    = is_vector<MemberType>::value,
                     .func        = select_setter<Struct, Member, Char>(),
                 };
             } else {
@@ -726,6 +738,7 @@ namespace reopts {
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
                     .is_span = false,
+                    .repeating = is_vector<MemberType>::value,
                     .func = select_setter<Struct, Member, Char>(),
                 };
             }
@@ -877,6 +890,27 @@ namespace reopts {
         }
 
         template <typename Char, std::size_t N>
+        consteval bool has_shadowed_positional(
+            std::array<BasicParamSpec<Char>, N> const& specs
+        ) {
+            // A repeating positional consumes every positional from its
+            // order onward, so any fillable positional after one (span
+            // members excluded — they capture the `--` remainder, never
+            // the positional fill) could never receive a value.
+            bool repeating_seen = false;
+            for (std::size_t i = 0; i < N; ++i) {
+                bool fillable = specs[i].is_positional() && !specs[i].is_span;
+                if (fillable && repeating_seen) {
+                    return true;
+                }
+                if (fillable && specs[i].repeating) {
+                    repeating_seen = true;
+                }
+            }
+            return false;
+        }
+
+        template <typename Char, std::size_t N>
         consteval bool has_duplicate_spellings(
             std::array<BasicParamSpec<Char>, N> const& specs
         ) {
@@ -910,6 +944,15 @@ namespace reopts {
             detail::span_member_is_last<Struct>(),
             "Span members capture the trailing `--` remainder and must be "
             "the last member of the struct"
+        );
+        // A repeating positional consumes every positional from its order
+        // onward, so anything fillable after one could never receive a
+        // value: declare the list last (span members excluded, they
+        // capture the `--` remainder instead of the positional fill).
+        static_assert(
+            !detail::has_shadowed_positional(specs),
+            "No positional param may follow a repeating (vector) positional: it "
+            "would never receive a value"
         );
         if (arg_count == 0) {
             return std::expected<Struct, BasicParseError<Char>>(
@@ -1027,7 +1070,13 @@ namespace reopts {
                         std::unexpect, errc, token.value
                     );
                 }
-                seen[idx] = true;
+                // Repeating (vector) specs accumulate: never marked seen, so
+                // a positional vector keeps consuming every positional from
+                // its order onward. Named repeats are unaffected (name
+                // matching never consults `seen`).
+                if (!specs[idx].repeating) {
+                    seen[idx] = true;
+                }
                 continue;
             }
             return std::expected<Struct, BasicParseError<Char>>(
