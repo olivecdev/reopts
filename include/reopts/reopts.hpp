@@ -21,3 +21,4 @@
 // headers directly for a smaller surface.
 #include "reopts/lexer.hpp"
 #include "reopts/parser.hpp"
+#include "reopts/help.hpp"

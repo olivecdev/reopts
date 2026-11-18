@@ -400,6 +400,19 @@ namespace reopts {
         char fmt[64];
     };
 
+    /// Help text for a member or the struct itself, e.g.
+    /// `[[=reopts::Help{"repeatable include path"}]]` or
+    /// `struct [[=reopts::Help{"does things"}]] Tool {...};`.
+    /// A fixed char array (not `string_view`): annotations must be
+    /// structural, and `string_view` is not. Mirrors `Format`/`Alternate`;
+    /// overlong literals fail at the use site. The stored source string is
+    /// a msgid: `help_message` passes it through the caller's translator
+    /// (identity by default), so localization needs no library coupling —
+    /// bring your own `gettext` wrapper.
+    struct Help {
+        char text[256];
+    };
+
     consteval bool is_positional(std::meta::info member) {
         return std::meta::annotations_of_with_type(member, ^^Positional).size() > 0;
     }

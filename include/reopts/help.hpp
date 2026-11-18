@@ -1,0 +1,283 @@
+#pragma once
+
+// Help-text rendering for reopts structs.
+//
+// The source strings live in `[[=reopts::Help{"..."}]]` annotations (a
+// msgid, stored statically like `Format`/`Alternate`). Rendering is a
+// runtime operation that allocates — the one documented exception to the
+// library's zero-alloc rule: help prints once on a cold path, and
+// translated lengths are unknowable at compile time anyway.
+//
+// Localization needs no library coupling: pass any callable as the
+// translator (default is identity). The translator sees ONLY human
+// sentences — struct blurb, per-param descriptions, section headers,
+// `(required)` / `(repeatable)` markers — never option names,
+// placeholders, or the program name, so the CLI contract stays stable
+// across locales. A gettext user passes e.g.
+// `[](std::string_view s) { return std::string{gettext(std::string{s}.c_str())}; }`
+// (the temporary keeps the lookup null-terminated); the library itself
+// never includes gettext.
+//
+// Help renders narrow (`char`) text for every struct, including
+// `wchar_t` CLIs: CLI names are ASCII by construction, and help-output
+// encoding is the application's decision, not the parser's.
+
+#include "reopts/parser.hpp"
+
+#include <string>
+
+namespace reopts {
+
+/// Default translator: renders source strings as written. Returns a view
+/// (no per-string allocation; only the final message buffer allocates).
+struct identity_translator {
+    constexpr std::string_view operator()(std::string_view msgid) const {
+        return msgid;
+    }
+};
+
+namespace detail {
+    // Help text carried by a `[[=Help{...}]]` annotation, as immortal
+    // storage. Same pattern as `format_of`: reflection reads only via
+    // `extract` in template-parameter context.
+    template <std::meta::info Member>
+    consteval std::string_view help_of() {
+        constexpr auto found =
+            std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Help));
+        if constexpr (found.size() == 0) {
+            return {};
+        } else {
+            constexpr std::size_t n =
+                std::string_view{std::meta::extract<Help>(found[0]).text}.size();
+            return std::string_view{
+                std::define_static_string(
+                    std::string{std::meta::extract<Help>(found[0]).text}
+                ),
+                n
+            };
+        }
+    }
+
+    // Struct-level blurb from `struct [[=Help{"..."}]] S {...};`.
+    // Empty when the struct carries no annotation.
+    template <typename Struct>
+    consteval std::string_view struct_blurb_of() {
+        constexpr auto found =
+            std::define_static_array(std::meta::annotations_of_with_type(^^Struct, ^^Help));
+        if constexpr (found.size() == 0) {
+            return {};
+        } else {
+            constexpr std::size_t n =
+                std::string_view{std::meta::extract<Help>(found[0]).text}.size();
+            return std::string_view{
+                std::define_static_string(
+                    std::string{std::meta::extract<Help>(found[0]).text}
+                ),
+                n
+            };
+        }
+    }
+
+    // One rendered row: the spec fields help needs, plus the description
+    // and the positional display label (cli-case identifier). Narrow
+    // throughout — CLI names are ASCII by construction.
+    struct HelpEntry {
+        std::string_view name;
+        std::string_view short_names;
+        std::span<std::string_view const> alt_names;
+        std::string_view negated_name;
+        std::string_view help;
+        std::string_view positional_label;
+        bool             is_required;
+        bool             is_counter;
+        bool             takes_value;
+        bool             repeating;
+        bool             is_span;
+
+        constexpr bool is_named() const {
+            return !name.empty();
+        }
+
+        constexpr bool is_positional() const {
+            return name.empty() && !is_span;
+        }
+    };
+
+    // Static description of every member, in declaration order. Reuses
+    // `make_spec` (same validation asserts as parsing) with `Char=char`:
+    // only the narrow names are needed, the setter is ignored.
+    template <typename Struct, typename Style>
+    consteval auto describe_help() {
+        static constexpr auto ctx = std::meta::access_context::current();
+        static constexpr auto members =
+            std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+        constexpr std::size_t     N = members.size();
+        std::array<HelpEntry, N>  entries{};
+        std::size_t               i = 0;
+        template for (constexpr auto member : members) {
+            constexpr auto spec = make_spec<Struct, Style, member, char>();
+            entries[i++]        = HelpEntry{
+                           .name              = spec.name,
+                           .short_names       = spec.short_names,
+                           .alt_names         = spec.alt_names,
+                           .negated_name      = spec.negated_name,
+                           .help              = help_of<member>(),
+                           .positional_label  = cli_name_of<Style, member>(),
+                           .is_required       = spec.is_required,
+                           .is_counter        = spec.is_counter,
+                           .takes_value       = spec.takes_value,
+                           .repeating         = spec.repeating,
+                           .is_span           = spec.is_span,
+            };
+        }
+        return entries;
+    }
+} // namespace detail
+
+/// Compose the full help message for `Struct` as understood by `Style`.
+///
+/// `prog` is the program name as shown (pass `argv[0]` or a basename;
+/// never translated). `tr` maps each human msgid to its rendering;
+/// anything convertible to `std::string` goes (`string_view`,
+/// `const char*`, `std::string`). Runtime, allocates: the cold-path
+/// exception to zero-alloc.
+template <typename Struct, typename Style = GNUStyle, typename Translator = identity_translator>
+std::string help_message(std::string_view prog, Translator&& tr = Translator{}) {
+    static constexpr auto entries = detail::describe_help<Struct, Style>();
+    static constexpr std::string_view blurb = detail::struct_blurb_of<Struct>();
+
+    auto const t = [&](std::string_view msgid) -> std::string {
+        if (msgid.empty()) {
+            return {};
+        }
+        // Direct-init: the string_view converting ctor is explicit, and
+        // this also moves when the translator returns an owning string.
+        return std::string{tr(msgid)};
+    };
+
+    bool const has_options = [&] {
+        for (auto const& e : entries) {
+            if (e.is_named()) {
+                return true;
+            }
+        }
+        return false;
+    }();
+    bool const has_positionals = [&] {
+        for (auto const& e : entries) {
+            if (e.is_positional() || e.is_span) {
+                return true;
+            }
+        }
+        return false;
+    }();
+
+    // Spelling column, one string per entry, in declaration order.
+    std::array<std::string, entries.size()> spellings{};
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        auto const& e = entries[i];
+        if (e.is_span) {
+            spellings[i] = "[-- args...]";
+        } else if (e.is_named()) {
+            std::string s;
+            auto const  add = [&](std::string token) {
+                if (!s.empty()) {
+                    s += ", ";
+                }
+                if (e.takes_value) {
+                    token += " <value>";
+                }
+                s += token;
+            };
+            for (char c : e.short_names) {
+                add(std::string{'-'} + c);
+            }
+            add(std::string{"--"} + std::string{e.name});
+            for (auto const& a : e.alt_names) {
+                add(std::string{"--"} + std::string{a});
+            }
+            if (!e.negated_name.empty()) {
+                if (!s.empty()) {
+                    s += ", ";
+                }
+                // Negated forms never take a value: no placeholder.
+                s += "--" + std::string{e.negated_name};
+            }
+            spellings[i] = s;
+        } else {
+            spellings[i] = "<" + std::string{e.positional_label} + ">";
+        }
+    }
+
+    std::size_t width = 0;
+    for (auto const& s : spellings) {
+        width = width < s.size() ? s.size() : width;
+    }
+
+    std::string out;
+    out += t("Usage:");
+    out += ' ';
+    out += prog;
+    if (has_options) {
+        out += " [options]";
+    }
+    for (auto const& e : entries) {
+        if (e.is_positional()) {
+            out += e.is_required ? " <" + std::string{e.positional_label} + ">"
+                                  : " [<" + std::string{e.positional_label} + ">]";
+        }
+    }
+    for (auto const& e : entries) {
+        if (e.is_span) {
+            out += " [-- args...]";
+        }
+    }
+    out += '\n';
+    if (!blurb.empty()) {
+        out += t(blurb);
+        out += '\n';
+    }
+
+    auto const section = [&](std::string_view header, bool named) {
+        bool any = false;
+        for (auto const& e : entries) {
+            any = any || (named ? e.is_named() : (e.is_positional() || e.is_span));
+        }
+        if (!any) {
+            return;
+        }
+        out += t(header);
+        out += '\n';
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            auto const& e = entries[i];
+            if (named ? !e.is_named() : (e.is_named())) {
+                continue;
+            }
+            std::string line = "  " + spellings[i];
+            std::string desc = t(e.help);
+            if (e.is_required) {
+                if (!desc.empty()) {
+                    desc += ' ';
+                }
+                desc += t("(required)");
+            }
+            if (e.repeating) {
+                if (!desc.empty()) {
+                    desc += ' ';
+                }
+                desc += t("(repeatable)");
+            }
+            if (!desc.empty()) {
+                line += std::string(width - spellings[i].size(), ' ');
+                line += "  " + desc;
+            }
+            out += line;
+            out += '\n';
+        }
+    };
+    section("Options:", true);
+    section("Arguments:", false);
+    return out;
+}
+
+} // namespace reopts
