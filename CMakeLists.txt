@@ -17,6 +17,7 @@ cmake_minimum_required(VERSION 3.26)
 project(reopts VERSION 0.0.1 LANGUAGES CXX)
 
 option(REOPTS_BUILD_TESTS "Build reopts tests" ${PROJECT_IS_TOP_LEVEL})
+option(REOPTS_FUZZ "Build libFuzzer harnesses (requires Clang)" OFF)
 add_library(reopts INTERFACE)
 add_library(reopts::reopts ALIAS reopts)
 
@@ -47,4 +48,8 @@ if(REOPTS_BUILD_TESTS)
     include(CTest)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(REOPTS_FUZZ)
+    add_subdirectory(fuzz)
 endif()

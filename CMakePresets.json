@@ -1,0 +1,43 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 26,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "default",
+            "displayName": "Unit tests (GCC, P2996 reflection)",
+            "description": "ctest suite incl. parse_struct; needs a reflection-capable GCC",
+            "generator": "Unix Makefiles",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "REOPTS_BUILD_TESTS": "ON",
+                "REOPTS_FUZZ": "OFF"
+            }
+        },
+        {
+            "name": "fuzz",
+            "displayName": "libFuzzer harnesses (Clang + ASan + UBSan)",
+            "description": "Lexer/chunk-words/cmdline tiers only; parse_struct stays on unit tests (no Clang reflection)",
+            "generator": "Unix Makefiles",
+            "binaryDir": "${sourceDir}/build-fuzz",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "clang++",
+                "REOPTS_BUILD_TESTS": "OFF",
+                "REOPTS_FUZZ": "ON"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "default",
+            "configurePreset": "default"
+        },
+        {
+            "name": "fuzz",
+            "configurePreset": "fuzz"
+        }
+    ]
+}

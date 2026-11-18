@@ -119,6 +119,29 @@ namespace {
         std::string                            cmd;
     };
 
+    struct ShortArgs {
+        [[=reopts::Short{'v'}]] bool                          verbose = false;
+        [[=reopts::Short{'n'}]] int                           count   = 0;
+        [[=reopts::Short{'o'}]] std::string                  output;
+        [[=reopts::Alternate{"in-file"}]] std::string        input;
+        [[=reopts::Short{'s'}]] [[=reopts::No]] bool         sync = true;
+    };
+
+    struct ClusterArgs {
+        [[=reopts::Short{'a'}]] bool        a = false;
+        [[=reopts::Short{'b'}]] bool        b = false;
+        [[=reopts::Short{'I'}]] std::string inc;
+        [[=reopts::Short{'v'}]] [[=reopts::Count]] int verbose = 0;
+        [[=reopts::Short{'s'}]] [[=reopts::Explicit]] bool sync = false;
+        std::string                         input;
+    };
+
+    struct WShortArgs {
+        [[=reopts::Short{'v'}]] bool         verbose = false;
+        [[=reopts::Short{'o'}]] std::wstring output;
+        std::wstring                          input;
+    };
+
     struct WMultiArgs {
         std::vector<std::wstring> include;
         std::wstring              input;
@@ -600,6 +623,112 @@ int main() {
         expect(res->ids.empty());
     };
 
+    "short_flag_and_values"_test = [] {
+        auto res = parse<ShortArgs>({"-v", "-n", "3", "-o", "out", "--input=f"});
+        expect(res.has_value());
+        expect(res->verbose == true);
+        expect(res->count == 3);
+        expect(res->output == "out");
+        expect(res->input == "f");
+    };
+
+    "short_equals_value"_test = [] {
+        auto res = parse<ShortArgs>({"-n=5", "-o=out", "--input=f", "-s"});
+        expect(res.has_value());
+        expect(res->count == 5);
+        expect(res->output == "out");
+        expect(res->sync == true);
+    };
+
+    "short_flag_rejects_value"_test = [] {
+        auto res = parse<ShortArgs>({"-v=x", "-n", "1", "-o", "o", "--input=f"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "v");
+    };
+
+    "unknown_short"_test = [] {
+        auto res = parse<ShortArgs>({"-x", "-n", "1", "-o", "o", "--input=f"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "x");
+    };
+
+    "short_negatable_stays_positive"_test = [] {
+        auto res = parse<ShortArgs>({"-s", "-n", "1", "-o", "o", "--input=f"});
+        expect(res.has_value());
+        expect(res->sync == true);
+        auto res2 = parse<ShortArgs>({"--no-sync", "-n", "1", "-o", "o", "--input=f"});
+        expect(res2.has_value());
+        expect(res2->sync == false);
+    };
+
+    "alternate_long_spelling"_test = [] {
+        auto res = parse<ShortArgs>({"-n", "1", "-o", "o", "--in-file=f"});
+        expect(res.has_value());
+        expect(res->input == "f");
+    };
+
+    "cluster_flags"_test = [] {
+        auto res = parse<ClusterArgs>({"-ab", "--inc=z", "--input=x"});
+        expect(res.has_value());
+        expect(res->a && res->b);
+    };
+
+    "cluster_trailing_value"_test = [] {
+        auto res = parse<ClusterArgs>({"-aIx", "--input=y"});
+        expect(res.has_value());
+        expect(res->a && res->inc == "x");
+        auto res2 = parse<ClusterArgs>({"-aI", "/path", "--input=y"});
+        expect(res2.has_value());
+        expect(res2->a && res2->inc == "/path");
+    };
+
+    "cluster_counter"_test = [] {
+        auto res = parse<ClusterArgs>({"-vvv", "--inc=z", "--input=y"});
+        expect(res.has_value());
+        expect(res->verbose == 3);
+    };
+
+    "cluster_explicit_bool_stays_presence"_test = [] {
+        auto res = parse<ClusterArgs>({"-vs", "--inc=z", "--input=y"});
+        expect(res.has_value());
+        expect(res->verbose == 1 && res->sync == true);
+        // Bundles steal nothing: `true` stays positional and errors loudly.
+        auto res2 = parse<ClusterArgs>({"-vs", "--inc=z", "true", "--input=y"});
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+    };
+
+    "cluster_value_taker_wins"_test = [] {
+        // `a` is a declared short, but the value-taker consumes the rest
+        // of the token instead of bundling: `-Ia` is `I="a"`, not `a=true`.
+        auto res = parse<ClusterArgs>({"-Ia", "--input=y"});
+        expect(res.has_value());
+        expect(res->inc == "a");
+        expect(res->a == false);
+    };
+
+    "cluster_unknown_char"_test = [] {
+        auto res = parse<ClusterArgs>({"-ax", "--inc=z", "--input=y"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "x");
+    };
+
+    "cluster_equals_rejected"_test = [] {
+        auto res = parse<ClusterArgs>({"-an=5", "--inc=z", "--input=y"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "an");
+    };
+
+    "single_explicit_short_value"_test = [] {
+        auto res = parse<ClusterArgs>({"-s=false", "--inc=z", "--input=y"});
+        expect(res.has_value());
+        expect(res->sync == false);
+    };
+
     "chrono_happy"_test = [] {
         using namespace std::chrono;
         auto res = parse<DateArgs>({"--input=a", "--date=2026-11-18"});
@@ -757,6 +886,25 @@ int main() {
             expect(res.has_value());
             expect(res->include == std::vector<std::wstring_view>{L"a", L"b"});
             expect(res->input == L"c");
+        }
+        // Wide short flag and spaced short value.
+        {
+            wchar_t const* wargv[] = {L"-v", L"-o", L"out", L"--input=x"};
+            std::span<wchar_t const* const> span{wargv, 4};
+            auto res = reopts::parse_struct<WShortArgs>(span);
+            expect(res.has_value());
+            expect(res->verbose == true);
+            expect(res->output == L"out");
+            expect(res->input == L"x");
+        }
+        // Wide short bundle ending in a value-taker with lookahead.
+        {
+            wchar_t const* wargv[] = {L"-vo", L"out", L"--input=x"};
+            std::span<wchar_t const* const> span{wargv, 3};
+            auto res = reopts::parse_struct<WShortArgs>(span);
+            expect(res.has_value());
+            expect(res->verbose == true);
+            expect(res->output == L"out");
         }
         // Wide chrono value.
         {

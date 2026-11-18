@@ -358,8 +358,12 @@ namespace reopts {
         char name;
     };
 
+    /// Alternate long spelling, e.g. `[[=reopts::Alternate{"verbose"}]]`.
+    /// A fixed char array (not `string_view`): annotations must be
+    /// structural, and `string_view` is not (private members). Mirrors
+    /// `Format`; overlong literals fail at the use site.
     struct Alternate {
-        std::string_view name;
+        char name[64];
     };
 
     struct Positional {};
@@ -461,14 +465,24 @@ namespace reopts {
     template <typename Char>
     struct BasicParamSpec {
         std::string_view            name;
-        std::span<std::string_view> short_names;
-        std::span<std::string_view> alt_names;
+        // Short option chars (`-abc`) packed into one immortal string;
+        // empty when the member declares no `[[=Short]]`. Single-dash
+        // namespace: matched one char at a time, wide tokens via ASCII
+        // widening of the narrow char.
+        std::string_view            short_names;
+        // Alternate long spellings (`--verbose`), each borrowing immortal
+        // storage; empty when no `[[=Alternate]]`.
+        std::span<std::string_view const> alt_names;
         bool                        is_required;
         bool                        is_counter;
         // False for presence-only params (plain bool flags, counters):
         // bare presence carries the value, `=value` is rejected, and the
         // parser never consumes a following argument as the value.
         bool                        takes_value;
+        // True for `[[=Explicit]]` bools: singles/longs accept values, but
+        // in short clusters they behave as presence-only (bundles stay
+        // bundles; use `-s=false` or the long form for explicit values).
+        bool                        explicit_bool;
         // Synthesized negated spelling (`no-<name>`) for
         // `[[=Negatable]]` bools; empty when N/A. Narrow immortal
         // storage like `name`; wide tokens match via ASCII widening.
@@ -660,6 +674,89 @@ namespace reopts {
             };
         }
 
+        // Concatenated `[[=Short{'x'}]]` chars as one immortal string (one
+        // entry per member, not per char). Multiple annotations
+        // concatenate; duplicates within a member are harmless (`find`
+        // returns the same spec either way). Same immortal pattern as
+        // `cli_name_of` (reflection reads only via `extract` in
+        // template-parameter context).
+        template <std::meta::info Member>
+        consteval std::string_view short_names_of() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Short));
+            if constexpr (found.size() == 0) {
+                return {};
+            } else {
+                std::string pack;
+                template for (constexpr auto a : found) {
+                    pack += std::meta::extract<Short>(a).name;
+                }
+                return std::string_view{std::define_static_string(pack), found.size()};
+            }
+        }
+
+        // One `[[=Alternate{"..."}]]` spelling as an immortal view (helper:
+        // keeps local declarations out of the `template for` body below,
+        // which GCC's template-body handling rejects). The extract result
+        // is bound to a named constexpr local: a view straight off the
+        // prvalue would dangle at the semicolon.
+        template <std::meta::info Ann>
+        consteval std::string_view alt_view_of() {
+            constexpr auto ann = std::meta::extract<Alternate>(Ann);
+            std::string_view raw{ann.name};
+            return std::string_view{
+                std::define_static_string(std::string{raw}), raw.size()};
+        }
+
+        // Backing array for `alt_names_of`, built by pack expansion (no
+        // mutation: mutated consteval locals are not usable in constant
+        // expressions on this toolchain).
+        template <std::meta::info Member, std::size_t... Is>
+        consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
+            std::index_sequence<Is...>
+        ) {
+            static constexpr auto found = std::define_static_array(
+                std::meta::annotations_of_with_type(Member, ^^Alternate)
+            );
+            return {alt_view_of<found[Is]>()...};
+        }
+
+        // `[[=Alternate{"..."}]]` spellings as immortal views over immortal
+        // strings (annotations are structural but not storage). The backing
+        // array is a function-local `static constexpr`: `define_static_array`
+        // only accepts structural element types, and `string_view` is not
+        // one — but a plain `static constexpr` array of literal type is.
+        template <std::meta::info Member>
+        consteval std::span<std::string_view const> alt_names_of() {
+            static constexpr auto found = std::define_static_array(
+                std::meta::annotations_of_with_type(Member, ^^Alternate)
+            );
+            if constexpr (found.size() == 0) {
+                return {};
+            } else {
+                static constexpr auto stored =
+                    alt_array_impl<Member>(std::make_index_sequence<found.size()>{});
+                return std::span<std::string_view const>{stored};
+            }
+        }
+
+        // Short chars must survive the lexer round-trip: ASCII alnum keeps
+        // them clear of prefixes, separators, and the `-`/`--` machinery
+        // (all non-alnum by construction).
+        template <std::meta::info Member>
+        consteval bool short_chars_valid() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Short));
+            bool ok = true;
+            template for (constexpr auto a : found) {
+                char c         = std::meta::extract<Short>(a).name;
+                bool alnum     = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                             (c >= 'a' && c <= 'z');
+                ok             = ok && alnum;
+            }
+            return ok;
+        }
+
         // Span arm of `make_spec`, selected by overload resolution on the
         // tag (not by `if constexpr`): the named arm below is then never
         // even instantiated for span members. An `if constexpr` here
@@ -677,7 +774,8 @@ namespace reopts {
             );
             static_assert(
                 !is_positional(Member) && !is_counter(Member) &&
-                    !has_explicit_value(Member) && !is_negatable(Member),
+                    !has_explicit_value(Member) && !is_negatable(Member) &&
+                    !has_short_names(Member) && !has_alt_names(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -685,6 +783,7 @@ namespace reopts {
                 .is_required  = false,
                 .is_counter   = false,
                 .takes_value  = false,
+                .explicit_bool = false,
                 .negated_name = std::string_view{},
                 .is_span      = true,
                 .repeating    = false,
@@ -708,11 +807,18 @@ namespace reopts {
                 static_assert(
                     !negatable, "Positional params have no name to negate"
                 );
+                static_assert(
+                    !has_short_names(Member) && !has_alt_names(Member),
+                    "Positional params have no name to shorten or alias"
+                );
                 return BasicParamSpec<Char>{
                     .name        = std::string_view{},
+                    .short_names = std::string_view{},
+                    .alt_names = {},
                     .is_required = is_required_member_v<MemberType>,
                     .is_counter  = false,
                     .takes_value = true,
+                    .explicit_bool = false,
                     .negated_name = std::string_view{},
                     .is_span     = false,
                     .repeating    = is_vector<MemberType>::value,
@@ -732,9 +838,12 @@ namespace reopts {
                 constexpr bool flag = boolean && !explicit_value;
                 return BasicParamSpec<Char>{
                     .name        = cli_name_of<Style, Member>(),
+                    .short_names = short_names_of<Member>(),
+                    .alt_names = alt_names_of<Member>(),
                     .is_required = is_required_member_v<MemberType> && !counter,
                     .is_counter  = counter,
                     .takes_value = !flag && !counter,
+                    .explicit_bool = explicit_value,
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
                     .is_span = false,
@@ -772,6 +881,26 @@ namespace reopts {
                 !negatable || !Style::template negation_prefix<char>().empty(),
                 "This CLI style offers no negation (empty negation_prefix); "
                 "Negatable cannot be used with it"
+            );
+            // Shorts need a style that can actually deliver them: a short
+            // prefix plus clustering (without clustering, `-ab` lexes as a
+            // long name, so shorts would be silently dead). Same coherence
+            // rule as the negation-prefix assert above.
+            static_assert(
+                !has_short_names(Member) ||
+                    (Style::template lexer_config<char>().allow_short_names() &&
+                     Style::template lexer_config<char>().allow_short_clustering()),
+                "Short options need a style with a short prefix and clustering enabled"
+            );
+            // Alternates are long spellings: they need a long prefix.
+            static_assert(
+                !has_alt_names(Member) ||
+                    !Style::template lexer_config<char>().long_prefix.empty(),
+                "Alternate spellings are long options and need a style with a long prefix"
+            );
+            static_assert(
+                !has_short_names(Member) || short_chars_valid<Member>(),
+                "Short option chars must be ASCII alphanumeric"
             );
             // Span capture is structural (which member, which width), not a
             // value annotation: route to the span arm before the
@@ -859,7 +988,9 @@ namespace reopts {
 
         // True when two specs claim the same spelling through any of
         // their names, aliases, or synthesized negated names. Empty
-        // spellings (e.g. positional specs' names) never collide.
+        // spellings (e.g. positional specs' names) never collide. Shorts
+        // live in their own single-dash namespace: only short-vs-short
+        // collisions matter (`-v` vs `--v` are different spellings).
         template <typename Char>
         consteval bool spec_spellings_overlap(
             BasicParamSpec<Char> const& a, BasicParamSpec<Char> const& b
@@ -870,6 +1001,11 @@ namespace reopts {
             if (eq(a.name, b.name) || eq(a.name, b.negated_name) ||
                 eq(a.negated_name, b.name) || eq(a.negated_name, b.negated_name)) {
                 return true;
+            }
+            for (char c : a.short_names) {
+                if (b.short_names.find(c) != std::string_view::npos) {
+                    return true;
+                }
             }
             for (std::string_view alt : a.alt_names) {
                 if (eq(alt, b.name) || eq(alt, b.negated_name)) {
@@ -936,7 +1072,7 @@ namespace reopts {
         // by match order.
         static_assert(
             !detail::has_duplicate_spellings(specs),
-            "Duplicate CLI spelling across params: names, aliases, and "
+            "Duplicate CLI spelling across params: names, shorts, aliases, and "
             "negated names must be unique"
         );
         // Span members model trailing CLI order: the span must be last.
@@ -964,7 +1100,53 @@ namespace reopts {
         std::array<bool, specs.size()>      seen{};
         for (auto it = lexer.begin(); it != lexer.end(); ++it) {
             BasicToken<Char>            token = *it;
-            std::basic_string_view<Char> value = token.value;
+            // Shared delivery for long and short named matches: negated
+            // `=value` rejection, presence-vs-value dispatch, spaced-value
+            // lookahead, func call, seen marking. Single shorts reuse it
+            // with negated=false; cluster chars call it per char (bare
+            // presence) or with the rest-of-token as the value. `has_val`
+            // and `err` let clusters override the token's own flags/views.
+            // Returns the error to propagate, if any (else the caller
+            // `continue`s the outer token loop).
+            auto deliver = [&](auto spec, bool negated, std::basic_string_view<Char> val,
+                               bool has_val, std::basic_string_view<Char> err)
+                -> std::optional<BasicParseError<Char>> {
+                // The negated form never takes a value (`--no-sync=x` is
+                // not double negation, it is an error).
+                if (negated && has_val) {
+                    return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
+                }
+                // Presence-only params (counters, plain bool flags): bare
+                // presence carries the value, `=value` is rejected, and the
+                // next argument is never consumed. The lexer stays
+                // type-ignorant; the spec decides here in the parser. The
+                // same func delivers true/false via the `negated` bit.
+                if (spec->is_counter || !spec->takes_value) {
+                    if (has_val) {
+                        return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
+                    }
+                    if (auto errc = spec->func(&result, val, negated); errc != ParseErrc{}) {
+                        return BasicParseError<Char>{errc, err};
+                    }
+                    seen[static_cast<std::size_t>(spec - specs.begin())] = true;
+                    return std::nullopt;
+                }
+                // Negated value-taking bools (`[[=Explicit]] [[=No]]`)
+                // behave like bare presence: no lookahead theft.
+                if (!has_val && !negated) {
+                    auto nxt = it;
+                    ++nxt;
+                    if (nxt != lexer.end() && nxt->kind == BasicToken<Char>::Kind::Positional) {
+                        ++it;
+                        val = it->value;
+                    }
+                }
+                if (auto errc = spec->func(&result, val, negated); errc != ParseErrc{}) {
+                    return BasicParseError<Char>{errc, err};
+                }
+                seen[static_cast<std::size_t>(spec - specs.begin())] = true;
+                return std::nullopt;
+            };
             if (token.kind == BasicToken<Char>::Kind::NamedParam) {
                 auto spec = std::ranges::find_if(specs, [&](auto const& s) {
                     if (s.is_positional()) {
@@ -993,48 +1175,94 @@ namespace reopts {
                         std::unexpect, ParseErrc::InvalidParam, token.name
                     );
                 }
-                // The negated form never takes a value (`--no-sync=x` is
-                // not double negation, it is an error).
-                if (negated && token.has_value) {
+                if (auto err =
+                        deliver(spec, negated, token.value, token.has_value, token.name)) {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, err->code, err->argv
+                    );
+                }
+                continue;
+            }
+            if (token.kind == BasicToken<Char>::Kind::ShortNamedParam) {
+                // Single shorts reuse the long path verbatim (negation stays
+                // long-only: a 1-char name can never equal a `no-` spelling,
+                // so no second pass). Alternate spellings are long-only and
+                // do not match here, even 1-char ones (`-v` needs Short).
+                auto spec = std::ranges::find_if(specs, [&](auto const& s) {
+                    return !s.is_positional() && token.name.size() == 1 &&
+                           std::ranges::any_of(s.short_names, [&](char c) {
+                               return static_cast<Char>(c) == token.name[0];
+                           });
+                });
+                if (spec == specs.end()) {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, ParseErrc::InvalidParam, token.name
+                    );
+                }
+                if (auto err =
+                        deliver(spec, false, token.value, token.has_value, token.name)) {
+                    return std::expected<Struct, BasicParseError<Char>>(
+                        std::unexpect, err->code, err->argv
+                    );
+                }
+                continue;
+            }
+            if (token.kind == BasicToken<Char>::Kind::LikelyClusteredShortParam) {
+                // Flag bundles (`-abc`) with an optional trailing value
+                // (`-aIx` → `a`, `I="x"`). `=` binds to exactly one short,
+                // so a multi-char cluster carrying one is rejected (`-n=5`
+                // is fine; `-an=5` is not).
+                if (token.has_value) {
                     return std::expected<Struct, BasicParseError<Char>>(
                         std::unexpect, ParseErrc::InvalidFormat, token.name
                     );
                 }
-                // Presence-only params (counters, plain bool flags): bare
-                // presence carries the value, `=value` is rejected, and the
-                // next argument is never consumed. The lexer stays
-                // type-ignorant; the spec decides here in the parser. The
-                // same func delivers true/false via the `negated` bit.
-                if (spec->is_counter || !spec->takes_value) {
-                    if (token.has_value) {
+                for (std::size_t i = 0; i < token.name.size(); ++i) {
+                    Char ch = token.name[i];
+                    // Borrow the single char for error attribution: it
+                    // still aliases argv, like every other error view.
+                    std::basic_string_view<Char> charview = token.name.substr(i, 1);
+                    auto spec = std::ranges::find_if(specs, [&](auto const& s) {
+                        return !s.is_positional() &&
+                               std::ranges::any_of(s.short_names, [&](char c) {
+                                   return static_cast<Char>(c) == ch;
+                               });
+                    });
+                    if (spec == specs.end()) {
                         return std::expected<Struct, BasicParseError<Char>>(
-                            std::unexpect, ParseErrc::InvalidFormat, token.name
+                            std::unexpect, ParseErrc::InvalidParam, charview
                         );
                     }
-                    if (auto errc = spec->func(&result, value, negated); errc != ParseErrc{}) {
+                    std::optional<BasicParseError<Char>> err;
+                    if (spec->takes_value && !spec->explicit_bool) {
+                        // The first value-taking short ends the cluster,
+                        // consuming the rest of the token; as the last char
+                        // with nothing attached it falls back to the spaced
+                        // lookahead inside `deliver`.
+                        auto rest = token.name.substr(i + 1);
+                        if (!rest.empty()) {
+                            err = deliver(spec, false, rest, true, charview);
+                        } else {
+                            err = deliver(spec, false, {}, false, charview);
+                        }
+                        if (err) {
+                            return std::expected<Struct, BasicParseError<Char>>(
+                                std::unexpect, err->code, err->argv
+                            );
+                        }
+                        break;
+                    }
+                    // Flags, counters, and Explicit bools (presence-only in
+                    // bundles: `-vsx` means three trues). The Explicit case
+                    // passes has_val with an empty value to suppress the
+                    // spaced lookahead — bundles don't steal arguments.
+                    err = deliver(spec, false, {}, spec->explicit_bool, charview);
+                    if (err) {
                         return std::expected<Struct, BasicParseError<Char>>(
-                            std::unexpect, errc, token.name
+                            std::unexpect, err->code, err->argv
                         );
                     }
-                    seen[static_cast<std::size_t>(spec - specs.begin())] = true;
-                    continue;
                 }
-                // Negated value-taking bools (`[[=Explicit]] [[=No]]`)
-                // behave like bare presence: no lookahead theft.
-                if (!token.has_value && !negated) {
-                    auto nxt = it;
-                    ++nxt;
-                    if (nxt != lexer.end() && nxt->kind == BasicToken<Char>::Kind::Positional) {
-                        ++it;
-                        value = it->value;
-                    }
-                }
-                if (auto errc = spec->func(&result, value, negated); errc != ParseErrc{}) {
-                    return std::expected<Struct, BasicParseError<Char>>(
-                        std::unexpect, errc, token.name
-                    );
-                }
-                seen[static_cast<std::size_t>(spec - specs.begin())] = true;
                 continue;
             }
             if (token.kind == BasicToken<Char>::Kind::Positional) {
