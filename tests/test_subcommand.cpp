@@ -1,0 +1,180 @@
+#include <boost/ut.hpp>
+#include <optional>
+#include <reopts/reopts.hpp>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace {
+    struct Add {
+        [[=reopts::Pos]] std::string file;
+        int                          count = 0;
+    };
+
+    struct [[=reopts::Alternate{"rm"}]] [[=reopts::Help{"Remove things."}]] Remove {
+        [[=reopts::Pos]] std::string file;
+        bool                         force = false;
+    };
+
+    struct [[=reopts::Help{"Manage files."}]] Tool {
+        [[=reopts::Short{'v'}]] bool verbose = false;
+        std::variant<Add, Remove> cmd;
+    };
+
+    struct OptTool {
+        bool                                        verbose = false;
+        std::optional<std::variant<Add, Remove>> cmd;
+    };
+
+    struct ValTool {
+        std::string                  out;
+        std::variant<Add, Remove> cmd;
+    };
+
+    // Single-word type names: multi-word names chunk-split (`WAdd` would
+    // dispatch as `w-add`, correctly but surprisingly here).
+    struct Put {
+        [[=reopts::Pos]] std::wstring file;
+    };
+
+    struct Drop {
+        [[=reopts::Pos]] std::wstring file;
+    };
+
+    struct WTool {
+        bool                     verbose = false;
+        std::variant<Put, Drop> cmd;
+    };
+
+    template <typename Struct>
+    [[nodiscard]]
+    std::expected<Struct, reopts::ParseError> parse(std::initializer_list<char const*> argv) {
+        std::vector<char const*>     storage{argv};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        return reopts::parse_struct<Struct>(span);
+    }
+
+    bool contains(std::string_view hay, std::string_view needle) {
+        return hay.find(needle) != std::string_view::npos;
+    }
+} // namespace
+
+int main() {
+    using namespace boost::ut;
+
+    "subcommand_dispatch_with_globals"_test = [] {
+        auto res = parse<Tool>({"--verbose", "add", "--count", "3", "f.txt"});
+        expect(res.has_value());
+        expect(res->verbose == true);
+        expect(std::holds_alternative<Add>(res->cmd));
+        auto const& a = std::get<Add>(res->cmd);
+        expect(a.file == "f.txt");
+        expect(a.count == 3);
+    };
+
+    "subcommand_alias_dispatch"_test = [] {
+        auto res = parse<Tool>({"rm", "gone"});
+        expect(res.has_value());
+        expect(std::holds_alternative<Remove>(res->cmd));
+        expect(std::get<Remove>(res->cmd).file == "gone");
+    };
+
+    "unknown_subcommand"_test = [] {
+        auto res = parse<Tool>({"frobnicate"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
+        expect(res.error().argv == "frobnicate");
+    };
+
+    "missing_required_subcommand"_test = [] {
+        auto res = parse<Tool>({"--verbose"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::MissingRequiredParam);
+    };
+
+    "optional_subcommand_absent"_test = [] {
+        auto res = parse<OptTool>({"--verbose"});
+        expect(res.has_value());
+        expect(!res->cmd.has_value());
+    };
+
+    "optional_subcommand_present"_test = [] {
+        auto res = parse<OptTool>({"add", "--count", "1", "f.txt"});
+        expect(res.has_value());
+        expect(res->cmd.has_value());
+        expect(std::holds_alternative<Add>(res->cmd.value()));
+    };
+
+    "subcommand_inner_error_verbatim"_test = [] {
+        // `xx` is not an int: the inner InvalidFormat surfaces unchanged.
+        auto res = parse<Tool>({"add", "--count=xx", "f.txt"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "count");
+    };
+
+    "flag_after_subcommand_belongs_to_it"_test = [] {
+        // `add` knows no `--verbose`: the outer flag is out of scope.
+        auto res = parse<Tool>({"add", "--verbose", "f.txt"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "verbose");
+    };
+
+    "greedy_valued_global_wins"_test = [] {
+        // `--out add` consumes `add` as the value; `--count` is then an
+        // unknown top-level flag (it belongs to `add`, never reached).
+        auto res = parse<ValTool>({"--out", "add", "--count", "1", "f.txt"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "count");
+        auto res2 = parse<ValTool>({"--out=x", "add", "--count", "1", "f.txt"});
+        expect(res2.has_value());
+        expect(res2->out == "x");
+        expect(std::holds_alternative<Add>(res2->cmd));
+    };
+
+    "subcommand_empty_args_means_defaults"_test = [] {
+        // A bare subcommand with all-defaulted members parses (no
+        // NoArguments): only truly required members fail.
+        auto res = parse<Tool>({"remove", "f.txt"});
+        expect(res.has_value());
+        expect(std::holds_alternative<Remove>(res->cmd));
+        auto res2 = parse<Tool>({"add"});
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::MissingRequiredParam);
+    };
+
+    "subcommand_cmdline_path"_test = [] {
+        auto res = reopts::parse_cmdline<Tool>(std::string_view{"--verbose add --count 3 f.txt"});
+        expect(res.has_value());
+        expect(res->verbose == true);
+        expect(std::get<Add>(res->cmd).file == "f.txt");
+        auto res2 = reopts::parse_cmdline<Tool>(std::string_view{"frobnicate"});
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::InvalidSubcommand);
+    };
+
+    "subcommand_wide"_test = [] {
+        wchar_t const*                wargv[] = {L"put", L"f.txt"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto res = reopts::parse_struct<WTool>(span);
+        expect(res.has_value());
+        expect(std::holds_alternative<Put>(res->cmd));
+        expect(std::get<Put>(res->cmd).file == L"f.txt");
+    };
+
+    "subcommand_help_lists_commands"_test = [] {
+        std::string m = reopts::help_message<Tool>("tool");
+        std::string first = m.substr(0, m.find('\n'));
+        expect(first == "Usage: tool [options] <add|remove>");
+        expect(contains(m, "Manage files.\n"));
+        expect(contains(m, "Commands:\n"));
+        expect(contains(m, "remove, rm"));
+        expect(contains(m, "Remove things."));
+        // Recursion: each alternative renders as its own program.
+        std::string s = reopts::help_message<Add>("tool add");
+        expect(s.substr(0, s.find('\n')) == "Usage: tool add [options] <file>");
+    };
+}

@@ -21,6 +21,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace reopts {
@@ -34,6 +35,10 @@ namespace reopts {
         MissingParamPrefix,
         MissingRequiredParam,
         TrailingArgsNotSupported,
+        // Unknown subcommand name (exact primary-or-alias match failed).
+        // Kept distinct from `InvalidChoice` (reserved for value choices)
+        // so callers can distinguish "bad subcommand" from "bad value".
+        InvalidSubcommand,
     };
 
     template <typename Char>
@@ -88,6 +93,35 @@ namespace reopts {
 
     template <typename T>
     struct is_bool_flag<std::optional<T>> : std::is_same<T, bool> {};
+
+    template <typename T>
+    struct is_variant : std::false_type {};
+
+    template <typename... Ts>
+    struct is_variant<std::variant<Ts...>> : std::true_type {};
+
+    // Subcommand slots may be optional (`std::optional<std::variant<...>>`
+    // makes the subcommand itself optional); unwrap one optional layer to
+    // reach the variant for alternative enumeration.
+    template <typename T>
+    struct subcommand_variant_of {
+        using type = T;
+    };
+
+    template <typename T>
+    struct subcommand_variant_of<std::optional<T>> {
+        using type = T;
+    };
+
+    template <typename V>
+    struct variant_alternatives;
+
+    template <typename... Ts>
+    struct variant_alternatives<std::variant<Ts...>> {
+        static consteval auto infos() {
+            return std::array<std::meta::info, sizeof...(Ts)>{^^Ts...};
+        }
+    };
 
     template <typename T>
     concept parseable_from_chars = requires(std::string_view str, T& value) {
@@ -504,6 +538,11 @@ namespace reopts {
         // never match (empty name, skipped in positional fill); the span
         // is assigned directly post-parse.
         bool                        is_span;
+        // True for the subcommand slot (`std::variant<...>` member). Such
+        // specs never match a flag (the slot has no spellings of its own);
+        // the first positional token dispatches instead, and the remainder
+        // is parsed recursively as the alternative.
+        bool                        is_subcommand;
         // True for vector specs: each occurrence appends instead of
         // overwriting. Named repeats accumulate across matches; a
         // positional vector is never marked seen, so it keeps consuming
@@ -753,6 +792,146 @@ namespace reopts {
             }
         }
 
+        // True for the subcommand slot: a `std::variant<...>` member (or
+        // `std::optional` thereof, making the subcommand optional). Pure
+        // type matching like `is_vector` — no `requires` naming (see the
+        // `is_trailing_span` note on GCC reflection quirks).
+        template <std::meta::info Member>
+        consteval bool member_is_subcommand() {
+            using MemberType = typename[:type_of(Member):];
+            using Variant    = typename subcommand_variant_of<MemberType>::type;
+            return is_variant<Variant>::value;
+        }
+
+        // The variant type behind the slot (optional already unwrapped).
+        template <std::meta::info Member>
+        consteval auto subcommand_alternatives() {
+            using MemberType = typename[:type_of(Member):];
+            using Variant    = typename subcommand_variant_of<MemberType>::type;
+            return variant_alternatives<Variant>::infos();
+        }
+
+        // Primary subcommand name: cli-case of the alternative's type name
+        // (`ShowStatus` → `show-status`). Immortal narrow storage, same
+        // pattern as `cli_name_of`.
+        template <typename Style, std::meta::info Alt>
+        consteval std::string_view subcommand_primary_name() {
+            constexpr std::string_view id = std::meta::identifier_of(Alt);
+            constexpr std::size_t      n  = Style::convert_identifier_to_cli_case(id).size();
+            return std::string_view{
+                std::define_static_string(Style::convert_identifier_to_cli_case(id)), n
+            };
+        }
+
+        // One ordered pair of distinct alternatives: primary-vs-primary,
+        // primary-vs-alias, alias-vs-alias. Empty spellings never collide
+        // (mirrors `spec_spellings_overlap`).
+        template <typename Style, std::meta::info A, std::meta::info B>
+        consteval bool subcommand_pair_unique() {
+            if (subcommand_primary_name<Style, A>() == subcommand_primary_name<Style, B>()) {
+                return false;
+            }
+            for (std::string_view x : alt_names_of<A>()) {
+                if (!x.empty() && x == subcommand_primary_name<Style, B>()) {
+                    return false;
+                }
+                for (std::string_view y : alt_names_of<B>()) {
+                    if (!x.empty() && !y.empty() && x == y) {
+                        return false;
+                    }
+                }
+            }
+            for (std::string_view y : alt_names_of<B>()) {
+                if (!y.empty() && y == subcommand_primary_name<Style, A>()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Primary names plus type-level `[[=Alternate{"..."}]]` aliases must
+        // be unique across alternatives: dispatch is an exact match, so a
+        // collision would be silently unroutable. Nested `template for`
+        // keeps every compared info a constant expression (a runtime index
+        // into the array is not); a command never collides with itself.
+        template <typename Style, std::meta::info Member>
+        consteval bool subcommand_names_unique() {
+            static constexpr auto alts = subcommand_alternatives<Member>();
+            bool ok                    = true;
+            template for (constexpr auto a : alts) {
+                template for (constexpr auto b : alts) {
+                    if constexpr (!std::is_same_v<typename[:a:], typename[:b:]>) {
+                        ok = ok && subcommand_pair_unique<Style, a, b>();
+                    }
+                }
+            }
+            return ok;
+        }
+
+        template <typename Struct>
+        consteval bool has_subcommand_member() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            bool found = false;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_subcommand<m>()) {
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        // The slot's reflection info for the post-dispatch direct
+        // assignment. Self-enforcing: two subcommands cannot exist.
+        template <typename Struct>
+        consteval std::meta::info subcommand_member_of() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t count = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_subcommand<m>()) {
+                    ++count;
+                }
+            }
+            if (count != 1) {
+                throw "reopts structs support at most one subcommand variant";
+            }
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_subcommand<m>()) {
+                    return m;
+                }
+            }
+            throw "unreachable: subcommand counted but not found";
+        }
+
+        // The variant owns the trailing argv remainder, so like the span it
+        // must come last. Vacuous without a subcommand member.
+        template <typename Struct>
+        consteval bool subcommand_member_is_last() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t idx = 0;
+            bool        any = false;
+            std::size_t i   = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_subcommand<m>()) {
+                    idx = i;
+                    any = true;
+                }
+                ++i;
+            }
+            return !any || idx + 1 == members.size();
+        }
+
+        // Alternative infos for the struct's slot (for dispatch matching).
+        template <typename Struct>
+        consteval auto subcommand_alternatives_of() {
+            return subcommand_alternatives<subcommand_member_of<Struct>()>();
+        }
+
         // Short chars must survive the lexer round-trip: ASCII alnum keeps
         // them clear of prefixes, separators, and the `-`/`--` machinery
         // (all non-alnum by construction).
@@ -799,6 +978,7 @@ namespace reopts {
                 .explicit_bool = false,
                 .negated_name = std::string_view{},
                 .is_span      = true,
+                .is_subcommand = false,
                 .repeating    = false,
                 .func         = &assign_span_capture<Struct, Member, Char>,
             };
@@ -834,6 +1014,7 @@ namespace reopts {
                     .explicit_bool = false,
                     .negated_name = std::string_view{},
                     .is_span     = false,
+                    .is_subcommand = false,
                     .repeating    = is_vector<MemberType>::value,
                     .func        = select_setter<Struct, Member, Char>(),
                 };
@@ -860,10 +1041,58 @@ namespace reopts {
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
                     .is_span = false,
+                    .is_subcommand = false,
                     .repeating = is_vector<MemberType>::value,
                     .func = select_setter<Struct, Member, Char>(),
                 };
             }
+        }
+
+        // Subcommand arm of `make_spec`, selected by overload resolution on
+        // the tag (same GCC discard-arm quirk as the span arm: an `if
+        // constexpr` here would instantiate `select_setter` for the variant
+        // member, hitting the `parse_value` static_assert). The false arm
+        // continues into the existing span routing above.
+        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        consteval BasicParamSpec<Char> make_spec_sub(std::true_type /*is_subcommand*/) {
+            static_assert(
+                !is_positional(Member) && !is_counter(Member) &&
+                    !has_explicit_value(Member) && !is_negatable(Member) &&
+                    !has_short_names(Member) && !has_alt_names(Member) &&
+                    !has_format(Member),
+                "subcommand variants take no param annotations; annotate the alternative structs instead"
+            );
+            static_assert(
+                subcommand_names_unique<Style, Member>(),
+                "Subcommand names (primary cli-case type names and Alternate aliases) must be unique"
+            );
+            using MemberType = typename[:type_of(Member):];
+            // The member name borrows narrowly so a missing required
+            // subcommand reports it, exactly like missing required params.
+            // The spec never matches a flag (all matching skips it); the
+            // first positional token dispatches instead.
+            return BasicParamSpec<Char>{
+                .name         = cli_name_of<Style, Member>(),
+                .short_names  = std::string_view{},
+                .alt_names    = {},
+                .is_required  = is_required_member_v<MemberType>,
+                .is_counter   = false,
+                .takes_value  = false,
+                .explicit_bool = false,
+                .negated_name = std::string_view{},
+                .is_span      = false,
+                .is_subcommand = true,
+                .repeating    = false,
+                .func         = nullptr,
+            };
+        }
+
+        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        consteval BasicParamSpec<Char> make_spec_sub(std::false_type /*is_subcommand*/) {
+            using MemberType       = typename[:type_of(Member):];
+            constexpr bool span_member =
+                member_is_trailing_span<Member, char>() || member_is_trailing_span<Member, wchar_t>();
+            return make_spec_for<Struct, Style, Member, Char>(std::bool_constant<span_member>{});
         }
 
         template <typename Struct, typename Style, std::meta::info Member, typename Char>
@@ -917,10 +1146,11 @@ namespace reopts {
             );
             // Span capture is structural (which member, which width), not a
             // value annotation: route to the span arm before the
-            // positional/named split. Overload selection on the tag keeps
-            // the other arm uninstantiated (see `make_spec_for` note).
-            return make_spec_for<Struct, Style, Member, Char>(
-                std::bool_constant<std::is_same_v<MemberType, std::span<Char const* const>>>{}
+            // positional/named split. The subcommand slot routes first
+            // (same discarded-arm quirk as the span: tag dispatch, not `if
+            // constexpr`, keeps `select_setter` uninstantiated for it).
+            return make_spec_sub<Struct, Style, Member, Char>(
+                std::bool_constant<member_is_subcommand<Member>()>{}
             );
         }
 
@@ -1059,12 +1289,36 @@ namespace reopts {
             return false;
         }
 
+        // Any positional a fill could consume (span excluded: it captures
+        // the `--` remainder, never the positional fill). Used to forbid
+        // top-level positionals alongside a subcommand variant.
+        template <typename Char, std::size_t N>
+        consteval bool has_fillable_positional(
+            std::array<BasicParamSpec<Char>, N> const& specs
+        ) {
+            for (std::size_t i = 0; i < N; ++i) {
+                if (specs[i].is_positional() && !specs[i].is_span) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         template <typename Char, std::size_t N>
         consteval bool has_duplicate_spellings(
             std::array<BasicParamSpec<Char>, N> const& specs
         ) {
+            // Subcommand slots carry the member name for missing-required
+            // errors but own no spellings; dispatch matches alternatives,
+            // never the slot itself.
             for (std::size_t i = 0; i < N; ++i) {
+                if (specs[i].is_subcommand) {
+                    continue;
+                }
                 for (std::size_t j = i + 1; j < N; ++j) {
+                    if (specs[j].is_subcommand) {
+                        continue;
+                    }
                     if (spec_spellings_overlap(specs[i], specs[j])) {
                         return true;
                     }
@@ -1076,7 +1330,7 @@ namespace reopts {
 
     template <typename Struct, typename Style, typename Char, typename Lex>
     std::expected<Struct, BasicParseError<Char>> parse_struct_impl(
-        Lex lexer, std::size_t arg_count
+        Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
         // Negation synthesizes spellings (`no-<name>`), so collisions that
@@ -1103,7 +1357,29 @@ namespace reopts {
             "No positional param may follow a repeating (vector) positional: it "
             "would never receive a value"
         );
-        if (arg_count == 0) {
+        // The subcommand slot owns the trailing argv remainder (dispatch
+        // consumes everything from the subcommand token on), so like the
+        // span it must come last — and it crowds out anything else that
+        // owns trailing tokens: no span member, and no top-level
+        // positionals (the first positional token IS the subcommand name).
+        static_assert(
+            !detail::has_subcommand_member<Struct>() ||
+                detail::subcommand_member_is_last<Struct>(),
+            "Subcommand variants capture the trailing argv remainder and must be "
+            "the last member of the struct"
+        );
+        static_assert(
+            !detail::has_subcommand_member<Struct>() ||
+                (!detail::has_span_member<Struct>() &&
+                 !detail::has_fillable_positional(specs)),
+            "A subcommand variant owns the trailing remainder: no span member and "
+            "no top-level positionals alongside it (the first positional token is "
+            "the subcommand name)"
+        );
+        // The top-level invocation needs at least the program name, but a
+        // dispatched subcommand may legitimately carry zero further args
+        // (`tool add` with all-defaulted `Add`): recursion passes false.
+        if (require_args && arg_count == 0) {
             return std::expected<Struct, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
             );
@@ -1162,7 +1438,7 @@ namespace reopts {
             };
             if (token.kind == BasicToken<Char>::Kind::NamedParam) {
                 auto spec = std::ranges::find_if(specs, [&](auto const& s) {
-                    if (s.is_positional()) {
+                    if (s.is_positional() || s.is_subcommand) {
                         return false;
                     }
                     if (detail::ascii_equal(s.name, token.name)) {
@@ -1178,7 +1454,7 @@ namespace reopts {
                 bool negated = false;
                 if (spec == specs.end()) {
                     spec = std::ranges::find_if(specs, [&](auto const& s) {
-                        return !s.negated_name.empty() &&
+                        return !s.is_subcommand && !s.negated_name.empty() &&
                                detail::ascii_equal(s.negated_name, token.name);
                     });
                     negated = (spec != specs.end());
@@ -1202,10 +1478,10 @@ namespace reopts {
                 // so no second pass). Alternate spellings are long-only and
                 // do not match here, even 1-char ones (`-v` needs Short).
                 auto spec = std::ranges::find_if(specs, [&](auto const& s) {
-                    return !s.is_positional() && token.name.size() == 1 &&
+                    return !s.is_subcommand && !s.is_positional() && token.name.size() == 1 &&
                            std::ranges::any_of(s.short_names, [&](char c) {
                                return static_cast<Char>(c) == token.name[0];
-                           });
+                            });
                 });
                 if (spec == specs.end()) {
                     return std::expected<Struct, BasicParseError<Char>>(
@@ -1236,7 +1512,7 @@ namespace reopts {
                     // still aliases argv, like every other error view.
                     std::basic_string_view<Char> charview = token.name.substr(i, 1);
                     auto spec = std::ranges::find_if(specs, [&](auto const& s) {
-                        return !s.is_positional() &&
+                        return !s.is_subcommand && !s.is_positional() &&
                                std::ranges::any_of(s.short_names, [&](char c) {
                                    return static_cast<Char>(c) == ch;
                                });
@@ -1279,6 +1555,75 @@ namespace reopts {
                 continue;
             }
             if (token.kind == BasicToken<Char>::Kind::Positional) {
+                // Subcommand dispatch. Top-level positionals are forbidden
+                // alongside a variant (asserted above), so the first
+                // positional token is the subcommand name: exact match
+                // against primary cli-case type names and type-level
+                // `Alternate` aliases, then the remainder parses
+                // recursively as the alternative. Recursion through
+                // `parse_struct_impl` keeps one entry point and nests for
+                // free; the overall consumption afterwards belongs to the
+                // subcommand, so the outer loop ends here.
+                if constexpr (detail::has_subcommand_member<Struct>()) {
+                    constexpr auto slot = detail::subcommand_member_of<Struct>();
+                    static constexpr auto alts = detail::subcommand_alternatives<slot>();
+                    bool dispatched            = false;
+                    template for (constexpr auto a : alts) {
+                        bool named = detail::ascii_equal(
+                            detail::subcommand_primary_name<Style, a>(), token.value
+                        );
+                        if (!named) {
+                            for (std::string_view alias : detail::alt_names_of<a>()) {
+                                if (detail::ascii_equal(alias, token.value)) {
+                                    named = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!dispatched && named) {
+                            dispatched = true;
+                            if constexpr (std::is_same_v<Lex, BasicLexer<Char>>) {
+                                auto sub_args = it.remaining_args();
+                                auto sub      = parse_struct_impl<typename[:a:], Style, Char>(
+                                    BasicLexer<Char>{sub_args, cfg}, sub_args.size(), cfg, false
+                                );
+                                if (!sub) {
+                                    return std::expected<Struct, BasicParseError<Char>>(
+                                        std::unexpect, sub.error().code, sub.error().argv
+                                    );
+                                }
+                                result.[:slot:] = std::move(*sub);
+                            } else {
+                                auto        sub_cmd = it.remaining();
+                                std::size_t n       = 0;
+                                for ([[maybe_unused]] auto arg :
+                                     BasicWinArgvView<Char>{sub_cmd}) {
+                                    ++n;
+                                }
+                                auto sub = parse_struct_impl<typename[:a:], Style, Char>(
+                                    BasicCmdlineLexer<Char>{sub_cmd, cfg}, n, cfg, false
+                                );
+                                if (!sub) {
+                                    return std::expected<Struct, BasicParseError<Char>>(
+                                        std::unexpect, sub.error().code, sub.error().argv
+                                    );
+                                }
+                                result.[:slot:] = std::move(*sub);
+                            }
+                        }
+                    }
+                    if (!dispatched) {
+                        return std::expected<Struct, BasicParseError<Char>>(
+                            std::unexpect, ParseErrc::InvalidSubcommand, token.value
+                        );
+                    }
+                    for (std::size_t i = 0; i < specs.size(); ++i) {
+                        if (specs[i].is_subcommand) {
+                            seen[i] = true;
+                        }
+                    }
+                    break;
+                }
                 if constexpr (detail::has_span_member<Struct>()) {
                     // The `--` remainder belongs to the span member, borrowed
                     // as one contiguous subspan post-parse. The argv path
@@ -1375,7 +1720,9 @@ namespace reopts {
                 }
             }
         }
-        auto result = parse_struct_impl<Struct, Style, Char>(BasicLexer<Char>{args, cfg}, args.size());
+        auto result = parse_struct_impl<Struct, Style, Char>(
+            BasicLexer<Char>{args, cfg}, args.size(), cfg, true
+        );
         if (result.has_value()) {
             if constexpr (detail::has_span_member<Struct>()) {
                 result->[:detail::span_member_of<Struct>():] = trailing;
@@ -1395,6 +1742,8 @@ namespace reopts {
         for ([[maybe_unused]] auto arg : BasicWinArgvView<Char>{cmdline}) {
             ++n;
         }
-        return parse_struct_impl<Struct, Style, Char>(BasicCmdlineLexer<Char>{cmdline, cfg}, n);
+        return parse_struct_impl<Struct, Style, Char>(
+            BasicCmdlineLexer<Char>{cmdline, cfg}, n, cfg, true
+        );
     }
 } // namespace reopts

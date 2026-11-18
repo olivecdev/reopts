@@ -93,6 +93,7 @@ namespace detail {
         bool             takes_value;
         bool             repeating;
         bool             is_span;
+        bool             is_subcommand;
 
         constexpr bool is_named() const {
             return !name.empty();
@@ -102,6 +103,53 @@ namespace detail {
             return name.empty() && !is_span;
         }
     };
+
+    // One subcommand row: primary name plus type-level aliases, joined
+    // once (`add, rm`), and the alternative's struct blurb.
+    struct SubcommandEntry {
+        std::string_view spelling;
+        std::string_view help;
+    };
+
+    // `primary, alias, ...` as one immortal string (same pack pattern as
+    // `short_names_of`: mutation feeding `define_static_string`).
+    template <typename Style, std::meta::info Alt>
+    consteval std::string_view subcommand_spelling() {
+        std::string s{subcommand_primary_name<Style, Alt>()};
+        for (std::string_view a : alt_names_of<Alt>()) {
+            s += ", ";
+            s += a;
+        }
+        return std::string_view{std::define_static_string(s), s.size()};
+    }
+
+    // `add|remove|...` for the usage line, immortal.
+    template <typename Struct, typename Style>
+    consteval std::string_view subcommand_usage() {
+        static constexpr auto alts = subcommand_alternatives_of<Struct>();
+        std::string s;
+        bool        first = true;
+        template for (constexpr auto a : alts) {
+            if (!first) {
+                s += "|";
+            }
+            first = false;
+            s += subcommand_primary_name<Style, a>();
+        }
+        return std::string_view{std::define_static_string(s), s.size()};
+    }
+
+    template <typename Struct, typename Style>
+    consteval auto describe_subcommands() {
+        static constexpr auto alts = subcommand_alternatives_of<Struct>();
+        std::array<SubcommandEntry, alts.size()> out{};
+        std::size_t i = 0;
+        template for (constexpr auto a : alts) {
+            out[i++] = SubcommandEntry{
+                subcommand_spelling<Style, a>(), struct_blurb_of<typename[:a:]>()};
+        }
+        return out;
+    }
 
     // Static description of every member, in declaration order. Reuses
     // `make_spec` (same validation asserts as parsing) with `Char=char`:
@@ -128,6 +176,7 @@ namespace detail {
                            .takes_value       = spec.takes_value,
                            .repeating         = spec.repeating,
                            .is_span           = spec.is_span,
+                           .is_subcommand     = spec.is_subcommand,
             };
         }
         return entries;
@@ -157,7 +206,7 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
 
     bool const has_options = [&] {
         for (auto const& e : entries) {
-            if (e.is_named()) {
+            if (e.is_named() && !e.is_subcommand) {
                 return true;
             }
         }
@@ -232,6 +281,17 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
             out += " [-- args...]";
         }
     }
+    if constexpr (detail::has_subcommand_member<Struct>()) {
+        static constexpr std::string_view usage = detail::subcommand_usage<Struct, Style>();
+        bool sub_required = false;
+        for (auto const& e : entries) {
+            if (e.is_subcommand) {
+                sub_required = e.is_required;
+            }
+        }
+        out += sub_required ? " <" + std::string{usage} + ">"
+                            : " [<" + std::string{usage} + ">]";
+    }
     out += '\n';
     if (!blurb.empty()) {
         out += t(blurb);
@@ -241,6 +301,9 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
     auto const section = [&](std::string_view header, bool named) {
         bool any = false;
         for (auto const& e : entries) {
+            if (e.is_subcommand) {
+                continue;
+            }
             any = any || (named ? e.is_named() : (e.is_positional() || e.is_span));
         }
         if (!any) {
@@ -250,7 +313,7 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
         out += '\n';
         for (std::size_t i = 0; i < entries.size(); ++i) {
             auto const& e = entries[i];
-            if (named ? !e.is_named() : (e.is_named())) {
+            if (e.is_subcommand || (named ? !e.is_named() : (e.is_named()))) {
                 continue;
             }
             std::string line = "  " + spellings[i];
@@ -277,6 +340,29 @@ std::string help_message(std::string_view prog, Translator&& tr = Translator{}) 
     };
     section("Options:", true);
     section("Arguments:", false);
+    // Subcommands recurse the same way parsing does: each alternative
+    // renders via its own `help_message<Alt>("prog sub")`; here just the
+    // index with blurbs.
+    if constexpr (detail::has_subcommand_member<Struct>()) {
+        static constexpr auto cmds = detail::describe_subcommands<Struct, Style>();
+        static_assert(cmds.size() > 0, "subcommand slot with no alternatives");
+        out += t("Commands:");
+        out += '\n';
+        std::size_t cwidth = 0;
+        for (auto const& c : cmds) {
+            cwidth = cwidth < c.spelling.size() ? c.spelling.size() : cwidth;
+        }
+        for (auto const& c : cmds) {
+            std::string line = "  " + std::string{c.spelling};
+            std::string desc = t(c.help);
+            if (!desc.empty()) {
+                line += std::string(cwidth - c.spelling.size(), ' ');
+                line += "  " + desc;
+            }
+            out += line;
+            out += '\n';
+        }
+    }
     return out;
 }
 

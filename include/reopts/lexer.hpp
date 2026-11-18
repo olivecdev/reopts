@@ -280,6 +280,13 @@ namespace reopts {
             // are the contiguous trailing remainder. Lets the parser route
             // them to span capture instead of positional fill.
             constexpr bool in_trailing() const noexcept { return only_trailing_; }
+            // The argv elements after the current token, for subcommand
+            // dispatch: the parser re-lexes this span as the subcommand's
+            // own argv. `advance` already moved `cur_` past the current
+            // element, so this starts exactly at the subcommand's first arg.
+            constexpr std::span<Char const* const> remaining_args() const noexcept {
+                return {cur_, end_};
+            }
 
           private:
             friend class BasicLexer;
@@ -369,6 +376,14 @@ namespace reopts {
             friend constexpr bool operator==(iterator const& it, std::default_sentinel_t) {
                 return it.at_end_;
             }
+            // The unlexed rest of the command line, for subcommand dispatch:
+            // the parser re-lexes this as the subcommand's own cmdline.
+            // Starts at the current token's raw start (the view lexes one
+            // token ahead: `pos_` already sits past the current token), so
+            // nothing is lost. Safe at the end (yields empty).
+            constexpr std::basic_string_view<Char> remaining() const noexcept {
+                return cmd_.substr(start_);
+            }
 
           private:
             friend class BasicWinArgvView;
@@ -388,6 +403,9 @@ namespace reopts {
                 while (pos_ < n && is_delim(cmd_[pos_])) {
                     ++pos_;
                 }
+                // Raw start of the upcoming token (or `n` at the end): the
+                // anchor `remaining()` re-lexes from.
+                start_ = pos_;
                 if (pos_ >= n) {
                     at_end_ = true;
                     current_ = {};
@@ -440,6 +458,9 @@ namespace reopts {
 
             std::basic_string_view<Char> cmd_;
             std::size_t                  pos_     = 0;
+            // Raw start of `current_` (pre quote-strip): the anchor
+            // `remaining()` re-lexes from. Always within the string.
+            std::size_t                  start_   = 0;
             value_type                   current_ = {};
             bool                         at_end_  = false;
         };
@@ -484,6 +505,11 @@ namespace reopts {
             }
             // Mirrors `BasicLexer::iterator::in_trailing`.
             constexpr bool in_trailing() const noexcept { return only_trailing_; }
+            // Mirrors `BasicLexer::iterator::remaining_args` for the
+            // cmdline path: the unlexed rest, re-lexed by the subcommand.
+            constexpr std::basic_string_view<Char> remaining() const noexcept {
+                return cur_.remaining();
+            }
 
           private:
             friend class BasicCmdlineLexer;
