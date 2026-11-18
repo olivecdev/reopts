@@ -101,13 +101,43 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
     }
     storage.push_back(cur);
 
+    // Alphabets under test: the bundled styles plus shapes custom styles
+    // take (long-only, no separator, bare key/value). The lexer is
+    // style-generic; every config must uphold the same invariants.
     reopts::LexerConfig gnu{
         .long_prefix = "--",
         .short_prefix = '-',
         .param_value_separator = '=',
         .trailing_delimiter = "--",
     };
-    check_span_lexer<char>(storage, gnu);
+    reopts::LexerConfig powershell{
+        .long_prefix = "-",
+        .short_prefix = '\0',
+        .param_value_separator = ':',
+        .trailing_delimiter = "--",
+    };
+    reopts::LexerConfig long_only{
+        .long_prefix = "--",
+        .short_prefix = '\0',
+        .param_value_separator = '=',
+        .trailing_delimiter = "--",
+    };
+    reopts::LexerConfig bare_kv{
+        .long_prefix = "",
+        .short_prefix = '\0',
+        .param_value_separator = ':',
+        .trailing_delimiter = "--",
+    };
+    reopts::LexerConfig no_sep{
+        .long_prefix = "--",
+        .short_prefix = '-',
+        .param_value_separator = '\0',
+        .trailing_delimiter = "",
+    };
+    reopts::LexerConfig cfgs[] = {gnu, powershell, long_only, bare_kv, no_sep};
+    for (auto const& cfg : cfgs) {
+        check_span_lexer<char>(storage, cfg);
+    }
 
     // Wide parity: widen ASCII storage, require identical Kind sequences.
     std::vector<std::wstring> wstorage;
@@ -121,32 +151,61 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
         .param_value_separator = L'=',
         .trailing_delimiter = L"--",
     };
-    check_span_lexer<wchar_t>(wstorage, wgnu);
+    reopts::WLexerConfig wpowershell{
+        .long_prefix = L"-",
+        .short_prefix = L'\0',
+        .param_value_separator = L':',
+        .trailing_delimiter = L"--",
+    };
+    reopts::WLexerConfig wlong_only{
+        .long_prefix = L"--",
+        .short_prefix = L'\0',
+        .param_value_separator = L'=',
+        .trailing_delimiter = L"--",
+    };
+    reopts::WLexerConfig wbare_kv{
+        .long_prefix = L"",
+        .short_prefix = L'\0',
+        .param_value_separator = L':',
+        .trailing_delimiter = L"--",
+    };
+    reopts::WLexerConfig wno_sep{
+        .long_prefix = L"--",
+        .short_prefix = L'-',
+        .param_value_separator = L'\0',
+        .trailing_delimiter = L"",
+    };
+    reopts::WLexerConfig wcfgs[] = {wgnu, wpowershell, wlong_only, wbare_kv, wno_sep};
+    for (auto const& cfg : wcfgs) {
+        check_span_lexer<wchar_t>(wstorage, cfg);
+    }
 
-    // Narrow/wide Kind-sequence agreement.
-    std::vector<int> kn, kw;
-    {
-        std::vector<char const*> ptrs;
-        for (auto const& s : storage) {
-            ptrs.push_back(s.c_str());
+    // Narrow/wide Kind-sequence agreement, per alphabet.
+    for (std::size_t c = 0; c < 5; ++c) {
+        std::vector<int> kn, kw;
+        {
+            std::vector<char const*> ptrs;
+            for (auto const& s : storage) {
+                ptrs.push_back(s.c_str());
+            }
+            reopts::detail::BasicLexer<char> lx{{ptrs.data(), ptrs.size()}, cfgs[c]};
+            for (auto const& t : lx) {
+                kn.push_back(static_cast<int>(t.kind));
+            }
         }
-        reopts::detail::BasicLexer<char> lx{{ptrs.data(), ptrs.size()}, gnu};
-        for (auto const& t : lx) {
-            kn.push_back(static_cast<int>(t.kind));
+        {
+            std::vector<wchar_t const*> ptrs;
+            for (auto const& s : wstorage) {
+                ptrs.push_back(s.c_str());
+            }
+            reopts::detail::BasicLexer<wchar_t> lx{{ptrs.data(), ptrs.size()}, wcfgs[c]};
+            for (auto const& t : lx) {
+                kw.push_back(static_cast<int>(t.kind));
+            }
         }
-    }
-    {
-        std::vector<wchar_t const*> ptrs;
-        for (auto const& s : wstorage) {
-            ptrs.push_back(s.c_str());
+        if (kn != kw) {
+            fail("narrow/wide kind divergence");
         }
-        reopts::detail::BasicLexer<wchar_t> lx{{ptrs.data(), ptrs.size()}, wgnu};
-        for (auto const& t : lx) {
-            kw.push_back(static_cast<int>(t.kind));
-        }
-    }
-    if (kn != kw) {
-        fail("narrow/wide kind divergence");
     }
     return 0;
 }

@@ -1,281 +1,296 @@
-# reopts API Reference
+# reopts API reference
 
-`reopts` makes heavy use of `std::string_view` under the assumption of dealing with string literals,
-not necessarily null-terminated as they can be sliced from a larger string.
+User-facing surface. Internals (`detail/`, the token loop, the specs table)
+are documented in `docs/parser.md` and `docs/lexer.md`.
 
-## Core Parsing Engine
-
-## Error Handling
-
-The library uses `std::expected` to return either a successfully parsed struct or a `reopts::ParseError` detailing the failure reason.
-
-### `reopts::ParseError`
-
-A scoped enum detailing the failure reason from the parser engine.
-
-| Enumerator | Trigger Condition |
-| --- | --- |
-| `UnknownOption` | An unrecognized long or short flag was provided. |
-| `MissingValue` | An option expecting a value was provided at the end of the argument list. |
-| `InvalidValue` | The value could not be parsed into the target type (e.g., `std::from_chars` failed). |
-| `MissingRequiredOption` | A scalar field without a default container wrapper (`std::optional`, `std::vector`) was omitted. |
-| `UnexpectedPositional` | A positional argument was provided, but the struct has no unassigned positional fields. |
+## Entry points
 
 ```cpp
-std::string ParseError::message() const;
+#include <reopts/reopts.hpp>   // facade: everything below
+// ...or include individual headers for a smaller surface:
+//   reopts/annotations.hpp, reopts/style.hpp, reopts/parser.hpp,
+//   reopts/chrono.hpp (date/time members), reopts/help.hpp
 ```
 
-* **Description:** Returns a human-readable message describing the error, suitable for logging or displaying to the user.
-
-### `reopts::parse`
-
-The primary entry point for parsing command-line arguments into a strongly typed aggregate struct.
-
 ```cpp
-template <typename TargetStruct>
-constexpr std::expected<TargetStruct, reopts::ParseError> parse(std::span<const char* const> args, //<1>
-                                                             ParseOptions<char> opts = reopts::GNUStyle);
-template <typename TargetStruct>
-constexpr std::expected<TargetStruct, reopts::ParseError> parse(std::wstring_view args,           //<2>
-                                                             ParseOptions<wchar_t> opts = reopts::WinStyle); 
+// 1. argv span (args[0] is prog, stripped and borrowed into the result)
+template <typename T, typename Style = GNUStyle, typename Char>
+std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
+    std::span<Char const* const> args,
+    BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>());
+
+// 2. main/wmain form (Char deduces from argv)
+template <typename T, typename Style = GNUStyle, typename Char>
+std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
+    int argc, Char const* const* argv,
+    BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>());
+
+// 3. raw command line, GetCommandLineW() style (first token is prog)
+template <typename T, typename Style = GNUStyle, typename Char>
+std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
+    std::basic_string_view<Char> cmdline,
+    BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>());
 ```
 
-* **Description:** Parses a span of pointers to null-terminated strings arguments into
-`TargetStruct` with zero intermediary heap allocations. It uses compile time reflection to map
-struct fields to command-line flags, and performs simple looping comparison or $O(\log M)$ binary
-search at runtime to match flags to struct members.
-
-* **Parameters:**
-* `args`: A contiguous view of arguments, typically `std::span{argv, argc}`.
-* `options`: Optional configuration flags for the runtime parsing behavior.
-
-* **Returns:** `std::expected` of the populated `TargetStruct` on success, or a `reopts::ParseError` on failure.
-
-* **1. Overload for `std::span<const char* const>`**: Accepts the traditional `argc` and `argv`
-parameters from `main(int argc, char* argv[])`, the most common usage pattern across all platforms.
-
-* **2. Overload for `std::wstring_view`**: Accepts the entire command as a single wide string,
-splits into tokens at runtime. Intended for use on Windows, due its native API which provides the
-command line as a single string, so callers don't need to manually split it into `argv` tokens or
-request the UCRT to do it for them.
-
-**NOTE about encoding**: The library matches command line arguments to valid C++ identifiers
-(structs and members names). The ISO standard mandates those identifiers to be ASCII, thus the
-parser only supports ASCII for the option names. If the Windows overload is used, the library
-upscale ASCII to UTF-16 for the parameter name matching, thus avoiding runtime allocations. The
-values may be arbitrarily encoded, but the parameter names must use only characters in the ASCII
-range to match a reflected struct member, automatically compatible to UTF-8 and mappable to UTF-16.
-
-### ParseOptions
+`T` is a struct, or a bare `std::variant<...>` (optionally `optional`)
+dispatching on the first token with no globals. `parse()` owns prog
+handling — empty input is `NoArguments`, never a parse of nothing.
 
 ```cpp
-template <typename CharT>
-struct ParseOptions {
-    std::inplace_vector<std::basic_string_view<CharT>, 4> long_prefixes;
-    std::inplace_vector<std::basic_string_view<CharT>, 4> short_prefixes;
-    std::inplace_vector<std::basic_string_view<CharT>, 4> kv_separators;
-
-    bool allow_short_attachments;
-    bool allow_short_clustering;
-    bool allow_tail_arguments;
-    bool case_sensitive;
-};
-
-static constexpr ParseOptions<char> GNUStyle = {
-    .long_prefixes = {"--"},           // --port 8080
-    .short_prefixes = {"-"},           // -p 8080
-    .kv_separators = {"="},            // --port=8080
-    .allow_short_attachments = true,   // -p8080
-    .allow_short_clustering = true,    // -abc == -a -b -c
-    .allow_tail_arguments = true,      // -- file1.txt file2.txt
-    .case_sensitive = true,            // --Port is different from --port
-};
-
-static constexpr ParseOptions<wchar_t> WinStyle = {
-    .long_prefixes = {L"/", L"-"},      // either /port 8080 or -port 8080
-    .short_prefixes = {},               // no short options on Windows
-    .kv_separators = {L":"},            // only /port:8080 is valid, not /port=8080
-    .allow_short_attachments = false,   // -abc is not -a:bc on idiomatic Windows
-    .allow_short_clustering = false,    // -abc is not -a -b -c on idiomatic Windows
-    .allow_tail_arguments = true,       // At least PowerShell expects it.
-    .case_sensitive = false,            // Windows CLI is case-insensitive as most Windows stuff.
+template <typename T, typename Char>
+struct Parsed {
+    T                                value; // the parsed struct (or variant)
+    std::basic_string_view<Char> prog;   // argv[0], borrowed
 };
 ```
 
-* **Description**: Operating systems usually split (or require process launcher to split) command
-line arguments in null-terminated strings. The `ParseOptions` struct template allows you to
-configure how the parser interprets these strings individually at runtime.
-* **Fields:**
-* **long_prefixes**: The prefixes for long options, up to 4 (e.g. `--` or `/` ). The parser will match them in
-order of declaration.
-* **short_prefixes**: The valid prefixes for short options, up to 4 (e.g. `-`). The parser will match them in order of declaration.
-* **kv_separators**: The separators between a flag and its value, up to 4 (e.g. `=` or `:`). The parser will match them in order of declaration.
-* **allow_short_attachments**: Whether the parser should allow short options to be attached to their value (e.g. `-p8080` as `-p 8080`).
-* **allow_short_clustering**: Whether the parser should allow short options to be clustered together (e.g. `-abc` as `-a -b -c`).
-* **allow_tail_arguments**: Whether the parser should allow tail arguments (e.g. `--` to indicate the end of options).
-* **case_sensitive**: Whether the parser should treat option names as case-sensitive.
+Both fields borrow on success; errors borrow the offending argv element.
+Zero heap allocation unless your members own (`std::string`,
+`std::vector`, `filesystem::path` allocate exactly their own storage).
 
+## Annotations
 
-The library also predefines a few common configurations for convenience:
-- GNU: implements the GNU Command Line Interface conventions (e.g. `--option=value`, `-o value`).
-- Win: implements the Windows Command Line Interface conventions (e.g. `/option:value`, `/o value`).
+Attributes on members (and `Help` on the struct itself). All structural —
+fixed char arrays, never `string_view` — so overlong literals fail at the
+use site. `annotations.hpp:9-68`.
 
-Notice that spaces automatically separate tokens, so the `kv_separator` is only used when the flag
-and value are in the same token.
+| annotation | spelling | effect |
+|---|---|---|
+| `Short` | `[[=reopts::Short{'v'}]]` | `-v` (or `-v<value>` / `-v=<value>`). ASCII alnum only; needs a short-capable style |
+| `Alternate` | `[[=reopts::Alternate{"verbose"}]]` | extra `--verbose` spelling (long-only, even 1-char) |
+| `Pos` | `[[=reopts::Pos]]` | positional: filled in struct order, not by name |
+| `Count` | `[[=reopts::Count]]` | counter on an integral: each presence increments (`-vvv` with `Short`) |
+| `Explicit` | `[[=reopts::Explicit]]` | bool also accepts `--flag=false` / `--flag false`; bare still means `true` |
+| `No` | `[[=reopts::No]]` | bool also accepts `--no-<name>` (always `false`, never takes a value) |
+| `Format` | `[[=reopts::Format{"%Y-%m-%d"}]]` | chrono `from_stream` format override (optional; per-type defaults apply; forbidden on durations) |
+| `Help` | `[[=reopts::Help{"..."}]]` | description (member) or blurb (struct) for `help_message` |
 
-## Metadata Traits
+Duplicate spellings across names, shorts, aliases, and negated names are a
+**build error**, not a routing decision.
 
-### `reopts::help<T>`
+## Type conventions
 
-The fallback trait for simple metadata mapping.
+Members default to named options (`--member-name`, cli-case). Plain scalars
+are required; `optional`, `vector`, `bool`, and counters are not.
+
+| C++ member type | CLI kind | example | required? |
+|---|---|---|---|
+| `bool`, `optional<bool>` | presence flag | `--verbose` | no (`false` / `nullopt`) |
+| integral + `[[=Count]]` | counting flag | `--verbose --verbose`, `-vvv` | no (`0`) |
+| arithmetic (`int`, `double`, …) | `--port 8080`, `--port=8080` (spaced via lookahead) | `--port 8080` | **yes** |
+| `std::string_view` (+ wide variants) | zero-copy borrow | `--host localhost` | **yes** |
+| `std::string`, `std::filesystem::path` | owning copy | `--name "John Doe"` | **yes** |
+| `std::optional<T>` | optional named/positional | `--port 8080` | no |
+| `std::vector<T>` | repeatable (`--i a --i b`); positional vectors consume from their order on | `-I /a -I /b` | no (empty) |
+| `enum` / `enum class` | choice by enumerator name (`InvalidChoice` on mismatch; always exact, even under PowerShell) | `--format json` | **yes** |
+| `std::chrono::duration<…>` | unit-suffix syntax (`ns us ms s m min h d w`, bare = target period); fractions truncate | `--timeout 500ms` | **yes** |
+| chrono date/time (`sys_days`, …) | `from_stream` with per-type default format (`Format` overrides) | `--date 2026-09-03` | **yes** |
+| `[[=Pos]] T` | positional, strict struct order | `app src dst` | iff `T` is required |
+| `std::span<Char const* const>` | `--` remainder (must be last; argv path only) | `app -- a b` | no (empty) |
+| `std::variant<…>` member | subcommand slot (must be last; no positionals/span alongside) | `tool add …` | iff non-`optional` |
+
+Enum, duration, and chrono members behave like scalars for
+required-ness, and all three work through `optional`/`vector` wrappers
+(`optional<sys_days>` clears on empty, `vector<milliseconds>` appends).
+`bool` positionals parse the literal (`true`/`false`), they are never
+flags. A `Format` on a duration member is a **build error** (durations
+never go through `from_stream` on this toolchain — the annotation would
+be silently dead).
+
+## Matching and grammar
+
+Name matching (options, aliases, negated spellings, subcommands) is
+decided by the `CliStyle` via `names_equal`: exact for GNU,
+case-insensitive for PowerShell. Shorts (single chars) and enum
+*values* always match exactly — shorts live in their own namespace,
+and `parse_value` is style-agnostic by design.
+
+### GNU style
+
+- **Long:** `--name value`, `--name=value`, `--name` (flags/counters).
+  Unknown names → `InvalidParam`.
+- **Short single:** `-n value`, `-n=value`, `-n`. A 1-char name can never
+  be a `no-` spelling, so negation stays long-only.
+- **Clusters:** `-abc` (flag-only until the first value-taker, which ends
+  the cluster consuming the rest: `-aIx` → `a`, `I="x"`). `=` binds to
+  exactly one short: `-n=5` is fine, `-an=5` is `InvalidFormat`.
+- **Explicit bools:** `--sync`, `--sync=false`, `--sync false`
+  (lookahead never steals a flag: `--sync --verbose` leaves `--verbose`
+  alone). In clusters they are presence-only (`-vsx` means three trues).
+- **Negated:** `--no-sync` (never takes a value; `--no-sync=x` is
+  `InvalidFormat`).
+- **Spaced values:** `--name alice` consumes the next token only if it is
+  positional, and classifies it exactly once (advance-and-restore, no
+  double lex).
+- **Positionals** fill in strict struct order; a missing required one is
+  `MissingRequiredParam`. A repeating positional vector consumes every
+  positional from its order onward; nothing fillable may follow it
+  (build error).
+- **`--`** switches to trailing mode: argv tokens are skipped by matching
+  and borrowed as one span for a trailing `span` member (raw-cmdline
+  remainders are `TrailingArgsNotSupported` — nothing to borrow from).
+- **Subcommands:** the first positional token dispatches by Style match
+  against cli-case alternative type names plus type-level `Alternate`
+  aliases (`InvalidSubcommand` on miss); everything after belongs to the
+  alternative, parsed recursively. Globals-after-subcommand is the
+  subcommand's `InvalidParam`. A greedy valued global consumes the token
+  (`--out add` makes `add` a value, not a subcommand).
+- **Wide (`wchar_t`):** identical rules; names match via ASCII widening,
+  values transcode via stack buffers, still allocation-free.
+
+### PowerShell style (`parse<T, PowerShellStyle>`)
+
+- **Longs only:** `-Name value`, `-Name:value`, `-Name` (no shorts, no
+  clusters — a `Short` annotation under this style is a build error).
+- **PascalCase names:** `input_path` → `-InputPath`; matching folds case
+  (`-port`, `-PORT`, `-Port` all match).
+- **Negation:** `-NoSync` (the `No` prefix, after `-NoProfile`).
+- Everything else (spaced values, positionals, `--`, subcommands, wide)
+  works as in GNU.
+
+## Errors
 
 ```cpp
-template <>
-inline constexpr auto reopts::help<T> = std::tuple{};
-
-```
-
-* **Description:** Users specialize this flat tuple mapping metadata to struct fields by their exact
-declaration order, thus the number of members in the struct must match the number of elements in
-this tuple. Accepts only plain `const char*` for help strings or `reopts::desc` descriptors for short
-flags and help strings.
-
-
-### `reopts::meta<T>`
-
-The heaviest and more flexible metadata used to customize how a struct of type `T` is translated
-from command line options.
-
-```cpp
-template <typename T>
-struct reopts::meta {
-    static constexpr std::string_view name;
-    static constexpr std::string_view help;
-    static constexpr auto fields;
+enum class ParseErrc {
+    NoArguments, MissingRequiredParam, TrailingArgsNotSupported,
+    InvalidParam,        // unknown flag/short/positional overflow
+    InvalidSubcommand,   // unknown subcommand (distinct from bad values)
+    InvalidFormat,       // unparsable value, =value on flags, --no-x=y, bad cluster
+    InvalidChoice,       // enum mismatch only
+    EmptyValue,          // empty attached/spaced value for non-optional
+    NoKVSeparator, MissingParamPrefix,  // reserved, currently unused
 };
 
+template <typename Char>
+struct BasicParseError {
+    ParseErrc                    code;
+    std::basic_string_view<Char> argv;  // offending element (narrow missing-required: spec name)
+};
+using ParseError  = BasicParseError<char>;
+using WParseError = BasicParseError<wchar_t>;
 ```
 
-* **Description:** Users specialize this trait to provide full customization to the parser engine.
-* **Fields:**
-* **`name`**: A `std::string_view` representing the subcommand name, unused otherwise. If not set,
-it defaults to the lowercase struct name.
-* **`name`**: A `std::string_view` representing the subcommand help message, unused otherwise.
-* **`fields`**: A flat tuple mapping metadata to struct fields by their exact declaration order.
-Accepts only `reopts::opt` and `reopts::pos` descriptors. Since those descriptors are mapped to the
-struct members by their pointer-to-member, neither the order nor the number of members in the struct
-need to match the number of elements in this tuple.
-
----
-
-## Field Descriptors
-
-These wrappers are used within `reopts::meta<T>::fields` and `reopts::help<T>` to attach properties to fields.
-
-### `reopts::opt<MemberPtr>`
-
-Binds flags and aliases to a specific struct member.
+`code` is stable API; `argv` always borrows. Human rendering:
 
 ```cpp
-template <auto MemberPtr>
-struct opt {
-    std::optional<char> short_name;
-    std::inplace_vector<const std::string_view, 4> aliases;
-    std::string_view help;
+template <typename Char>
+std::basic_string<Char> message(BasicParseError<Char> const& err);
+// "unknown parameter '--verbose'", "missing required parameter '--port'",
+// "invalid value for '--port'", "no arguments provided", ...
+```
+
+`message()` is the only error-path API that allocates (cold path, like
+`help_message`). The phrase names the code; the offending text is quoted
+when present (wide `MissingRequiredParam` has no text to borrow, so the
+phrase stands alone).
+
+## Styles
+
+`GNUStyle` (`style.hpp`): `--long` / `-s`, `=` separator, `--`
+trailing, `no-` negation, exact matching; models `CliStyle` for both
+widths. `PowerShellStyle`: `-Name` / `-Name:value`, `--` trailing, `No`
+negation, PascalCase names, case-insensitive matching; no shorts (a
+`Short` annotation under it is a build error). Both model `CliStyle`
+for `char` and `wchar_t`.
+
+Custom styles implement the `CliStyle` concept: naming
+(`convert_identifier_to_cli_case`), the runtime alphabet
+(`lexer_config<Char>()`: `long_prefix`, `short_prefix` as a single
+`Char`, `param_value_separator`, `trailing_delimiter`), the negation
+spelling (`negation_prefix<Char>()`, empty disables negation), and name
+matching (`names_equal<Char>(spec, token)`, exact or folding — shorts
+and enum values stay exact regardless). Pass a config value to any
+`parse()` overload to vary the alphabet at runtime; pass a style type
+to vary naming, negation, and matching.
+
+A style with both prefixes disabled plus a separator tokenizes bare
+`name<sep>value` pairs (`BasicLexerConfig::allow_bare_key_values`).
+There is intentionally no multi-prefix / multi-separator alphabet.
+
+## Help
+
+```cpp
+struct identity_translator {  // default: render msgids as written
+    constexpr std::string_view operator()(std::string_view msgid) const;
 };
 
+template <typename Struct, typename Style = GNUStyle, typename Translator = identity_translator>
+std::string help_message(std::string_view prog, Translator&& tr = Translator{});
 ```
 
-* **Constructors:**
-* `opt(char short_name, std::string_view help)`
-* `opt(char short_name, std::initializer_list<std::string_view> aliases, std::string_view help)`
-* `opt(std::initializer_list<std::string_view> aliases, std::string_view help)`
-* `opt(std::string_view help)`
+`Help` annotations supply blurbs and descriptions; the translator sees
+**only human sentences** (blurb, descriptions, `Usage:` / `Options:` /
+`Arguments:` / `Commands:`, `(required)` / `(repeatable)`) — never names,
+placeholders, or prog. Bring your own `gettext` wrapper (identity by
+default; the library never couples to gettext). Runtime, allocates: the
+documented cold-path exception to zero-alloc. Renders narrow text for
+every width. Sections: `Usage: prog [options] [<pos>…] [-- args…]
+[<add|remove>]`, then `Options:`, `Arguments:`, `Commands:` (index only;
+recurse with `help_message<Alt>("prog sub")` per alternative).
 
-* **Fields:**
-* `short_name`: Optional single-character short flag (e.g., `-v`).
-* `aliases`: Optional list of long flag aliases (e.g., `--verbose`, `--debug`).
-* `help`: Help text describing the option's purpose.
+## Chrono (`<reopts/chrono.hpp>`)
 
+Opt-in header for duration and date/time members (pulls `<chrono>` +
+`<spanstream>`, ~0.7s/TU — kept out of `parser.hpp`). Missing the
+include fails loudly at the `Format` assert with a pointer here.
 
-### `reopts::pos<MemberPtr>`
-
-Designates a field strictly as a positional argument.
-
-```cpp
-template <auto MemberPtr>
-struct pos : opt<MemberPtr>{
-    using opt<MemberPtr>::opt;
-};
-
-```
-
-* **Constructors:**
-* Same as `reopts::opt<MemberPtr>`.
-
-
-### `reopts::desc`
-
-A lightweight descriptor used exclusively within the `reopts::help<T>` ordinal tuple to provide a short flag alongside help text.
-
-```cpp
-struct doc {
-    char short_name;
-    std::string_view help;
-};
+**Durations** (`milliseconds`, `seconds`, `duration<…>`) parse
+unit-suffix syntax, no `Format` (a `Format` on a duration is a build
+error — `from_stream` does not support durations on this toolchain, so
+it would be silently dead):
 
 ```
-* **Constructors:**
-* `doc(char short_name, std::string_view help)`
-* **Fields:**
-* `short_name`: Single-character short flag (e.g., `-v`).
-* `help`: Help text describing the option's purpose.
-
-
----
-
-## Conventional map of C++ types to CLI parameter kinds
-
-This conventional mapping table defines how C++ aggregate field types automatically translate into CLI parameter kinds, grammar rules, and enforcement policies.
-
-| C++ Field Type | CLI Parameter Kind | Grammar / Usage Example | Required by Default? | Behavior & Parsing Engine |
-| --- | --- | --- | --- | --- |
-| `bool` | Toggle Flag | `--verbose`, `-v` | No (`false`) | Sets value to `true` when present. |
-| `reopts::counter` | Counting Flag | `-v`, `-vv`, `-vvv` | No (`0`) | Increments integer value for each occurrence. |
-| `int`, `double`, `float` | Named Scalar Option | `--port 8080`, `-p 8080` | **Yes** | Parsed via `std::from_chars`. |
-| `std::string_view` | Zero-Copy Named Option | `--host localhost` | **Yes** | Slices non-owning view directly into existing `argv`. |
-| `std::string`, `std::filesyste::path` | Allocating Named Option | `--name "John Doe"` | **Yes** | Allocates owned string copy for post-parse modification. |
-| `std::optional<T>` | Optional Value Option | `--port 8080` | No (`std::nullopt`) | Bypasses required checks; populates inner type `T` if flag is present. |
-| `std::vector<T>` | Repeated Named Option | `-I /include -I /src` | No (empty) | Appends each repeated flag occurrence to vector. Cannot be a `std::span` due to non-contiguous layout. |
-| `enum`, `enum class` | Choice Option | `--format json` | **Yes** | Uses static reflection (`std::meta::enumerators_of`) for $O(\log N)$ string-to-enum matching. |
-| `std::chrono::duration` | Duration Option | `--timeout 500ms`, `--delay 2s` | **Yes** | Parses numeric value and unit suffix (`ns`, `us`, `ms`, `s`, `min`, `h`, `d`). |
-| `std::chrono::sys_time` | Timestamp Option | `--date 2026-09-03T23:37:57Z` | **Yes** | Parses ISO-8601 dates, UTC timestamps (`Z`), and offset timezones (`-03:00`). |
-| `T` wrapped with `reopts::pos` | Single Positional Parameter | `app <file_path>` | **Yes** | Parsed by positional ordinal order rather than flag name lookup. |
-| `std::span<const char* const>` | Tail / Variadic Positional | `app file1.txt file2.txt` | No (empty) | Slices contiguous trailing `argv` tokens (e.g., arguments following a `--` barrier). |
-
-
-**Core Classification Rules**
-
-* **Named vs. Positional:** Fields default to named options (`--<member_name>`). They become positional parameters only when designated with `reopts::pos<&T::member>` or wrapped in a `std::span<const char* const>`.
-* **Required vs. Optional:** Plain scalar types (`int`, `std::string_view`, `enum`) are strictly required by default. Wrapping a type in `std::optional<T>`, `std::vector<T>`, `std::span`, or using flags (`bool`, `reopts::counter`) marks it as optional.
-* **Allocation Boundaries:** Types like `std::string_view` and `std::span` guarantee $0$ heap allocations. Allocating types (`std::string`, `std::vector`) explicitly signal that the caller chooses to own memory.
-
-
-## Output Generators
-
-### `reopts::help_message<T>`
-
-Returns the complete aligned, formatted help message for a struct based on static reflection.
-
-```cpp
-template <typename TargetStruct>
-std::string_view help_message(std::string_view program_name = "app");
-
+[+-]?digits[.digits][unit]    e.g. 500ms  2s  1.5s  1min  2h  1d  1w  250us  42ns
 ```
 
-* **Description:** Retrieves the specific help message generated at compile time by iterating over
-static metadata to render `Usage:`, `Options:`, and `Positional Arguments:` sections. 
+Units: `ns us ms s m min h d w` (lowercase ASCII only; `m` = minutes).
+A bare number counts in the target period (`--retries 5` into
+`seconds` is 5 s). Fractions truncate toward zero (`1500ms` into
+`seconds` is 1 s). Out-of-range counts (and negatives into unsigned
+reps) are `InvalidFormat`. Wide values transcode via stack buffers.
 
----
+**Dates, times, calendrical** (`sys_days`, `sys_seconds`,
+`year_month_day`, …) parse `from_stream` with a per-type default
+format; an explicit `Format` overrides it:
 
+| type | default |
+|---|---|
+| `sys_days`, `local_days` (any `time_point<·, days>`) | `%Y-%m-%d` |
+| `sys_seconds` et al. (any sub-day `time_point`) | `%Y-%m-%dT%H:%M:%S` |
+| `time_point<·, minutes>` / `<·, hours>` | `%Y-%m-%dT%H:%M` / `%Y-%m-%dT%H` |
+| `year_month_day` | `%Y-%m-%d` |
+| `year_month` / `month_day` / `year` / `month` / `day` / `weekday` | `%Y-%m` / `%m-%d` / `%Y` / `%m` / `%d` / `%a` |
 
+Sub-second inputs need an explicit `Format` with fraction handling;
+without one only whole seconds parse. Full consumption is required
+(trailing junk is `InvalidFormat`, like `42abc`).
+
+## Includes and compile-time notes
+
+| header | pulls in | use when |
+|---|---|---|
+| `reopts/reopts.hpp` | everything | default; all features |
+| `reopts/parser.hpp` | lexer, styles, annotations | no chrono members (~0.7s/TU cheaper) |
+| `reopts/chrono.hpp` | parser + chrono machinery | `Format` members |
+| `reopts/help.hpp` | parser | `help_message` |
+| `reopts/annotations.hpp`, `reopts/style.hpp` | near-nothing | vocabulary / custom styles |
+
+Rules of thumb: keep parsing in a CLI-specific TU (marginal ≈ 0.16s per
+parsed struct; the shared loop instantiates 4×/TU total); include
+`parser.hpp` directly when no member needs chrono; expect full rebuilds
+on header touch (header-only library).
+
+## Roadmap (explicitly not planned)
+
+Earlier docs promised more than the library does; the gaps that mattered
+are now implemented (suffix durations, default formats, `message()`,
+`PowerShellStyle`, style-decided matching). What remains is deliberately
+out of scope — none of it affects the current API:
+
+- **`counter` marker type** (`counter verbosity;` vs `[[=Count]] int`):
+  ergonomics only, zero new semantics. Not worth the vocabulary.
+- **Subcommand rename**: the primary name stays the cli-case type name;
+  `Alternate` aliases cover the rest.
+- **Multi-prefix / multi-separator alphabets** (the old `ParseOptions`
+  shape) and case-insensitive *enum values*: real design work, no
+  current demand. (Case-insensitive *names* are done — via the style.)

@@ -47,6 +47,21 @@ namespace {
         static constexpr std::basic_string_view<C> negation_prefix() {
             return no_prefix<C>();
         }
+
+        template <typename C>
+        static constexpr bool names_equal(
+            std::string_view spec, std::basic_string_view<C> token
+        ) {
+            if (spec.size() != token.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < spec.size(); ++i) {
+                if (static_cast<C>(spec[i]) != token[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
     };
 
     struct NoTrailingStyle {

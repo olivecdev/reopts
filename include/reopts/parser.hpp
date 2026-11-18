@@ -51,6 +51,39 @@ namespace reopts {
     using ParseError  = BasicParseError<char>;
     using WParseError = BasicParseError<wchar_t>;
 
+    /// Human-readable rendering of a parse error: a short phrase plus the
+    /// offending text when there is one. The only error-path API that
+    /// allocates (like `help_message`, a documented cold-path exception
+    /// to zero-alloc); success paths and `code`/`argv` stay borrow-only.
+    template <typename Char>
+    std::basic_string<Char> message(BasicParseError<Char> const& err) {
+        std::string_view phrase;
+        switch (err.code) {
+            case ParseErrc::NoArguments:               phrase = "no arguments provided"; break;
+            case ParseErrc::MissingRequiredParam:     phrase = "missing required parameter"; break;
+            case ParseErrc::InvalidParam:             phrase = "unknown parameter"; break;
+            case ParseErrc::InvalidSubcommand:        phrase = "unknown subcommand"; break;
+            case ParseErrc::InvalidFormat:            phrase = "invalid value for"; break;
+            case ParseErrc::InvalidChoice:            phrase = "invalid choice for"; break;
+            case ParseErrc::EmptyValue:               phrase = "empty value for"; break;
+            case ParseErrc::TrailingArgsNotSupported: phrase = "trailing arguments not supported"; break;
+            case ParseErrc::NoKVSeparator:            phrase = "missing key/value separator"; break;
+            case ParseErrc::MissingParamPrefix:       phrase = "missing parameter prefix"; break;
+        }
+        std::basic_string<Char> out;
+        out.reserve(phrase.size() + err.argv.size() + 3);
+        for (char c : phrase) {
+            out += static_cast<Char>(c);
+        }
+        if (!err.argv.empty()) {
+            out += static_cast<Char>(' ');
+            out += static_cast<Char>('\'');
+            out.append(err.argv.data(), err.argv.size());
+            out += static_cast<Char>('\'');
+        }
+        return out;
+    }
+
     /// Result of the top-level `parse()`: the value plus the program name
     /// (`argv[0]` / first cmdline token) it was invoked as. Both borrow
     /// from the input; still zero-alloc. Errors carry no prog — the caller
@@ -438,13 +471,25 @@ namespace reopts {
                 return &assign_flag<Struct, Member, Char>;
             } else if constexpr (has_explicit_value(Member)) {
                 return &assign_explicit_bool<Struct, Member, Char>;
-            } else if constexpr (is_vector<MemberType>::value) {
+            } else if constexpr (
+                is_vector<MemberType>::value && !is_chrono_v<MemberType>
+            ) {
                 return &assign_append<Struct, Member, Char>;
             } else if constexpr (is_chrono_v<MemberType>) {
                 return &assign_chrono<Struct, Member, Char>;
             } else {
                 return &assign_named<Struct, Member, Char>;
             }
+        }
+
+        // Style-decided name comparator for the erased loop: the loop is
+        // shared across all structs in the TU, so the Style-specific
+        // spelling match travels as a function pointer (like the
+        // subcommand hook), chosen constevally per parse. Shorts and
+        // enum values stay exact by design (see `CliStyle`).
+        template <typename Style, typename Char>
+        consteval auto select_names_equal() {
+            return &Style::template names_equal<Char>;
         }
 
         // Synthesized `--<negation_prefix><name>` spelling for
@@ -663,10 +708,10 @@ namespace reopts {
                 !explicit_value || boolean,
                 "ExplicitValue applies only to bool (or optional<bool>) members"
             );
-            static_assert(
-                !chrono_member || has_format(Member),
-                "Chrono members need a format: [[=reopts::Format{\"%Y-%m-%d\"}]]"
-            );
+            // No "chrono needs Format" assert: non-duration chrono types
+            // fall back to per-type default formats (explicit Format wins),
+            // and durations parse suffix syntax with no Format at all (an
+            // explicit Format on a duration fails in `assign_chrono`).
             static_assert(
                 !has_format(Member) || chrono_member,
                 "Format applies only to chrono types (for std::chrono members "
@@ -787,16 +832,18 @@ namespace reopts {
         }
 
         // True when two specs claim the same spelling through any of
-        // their names, aliases, or synthesized negated names. Empty
-        // spellings (e.g. positional specs' names) never collide. Shorts
-        // live in their own single-dash namespace: only short-vs-short
-        // collisions matter (`-v` vs `--v` are different spellings).
-        template <typename Char>
+        // their names, aliases, or synthesized negated names, compared
+        // with the Style's matcher (so a case-only collision under a
+        // folding style still fails the build). Empty spellings (e.g.
+        // positional specs' names) never collide. Shorts live in their
+        // own single-char namespace: only short-vs-short collisions
+        // matter (`-v` vs `--v` are different spellings), matched exactly.
+        template <typename Style, typename Char>
         consteval bool spec_spellings_overlap(
             BasicParamSpec<Char> const& a, BasicParamSpec<Char> const& b
         ) {
             auto eq = [](std::string_view x, std::string_view y) constexpr {
-                return !x.empty() && x == y;
+                return !x.empty() && Style::template names_equal<char>(x, y);
             };
             if (eq(a.name, b.name) || eq(a.name, b.negated_name) ||
                 eq(a.negated_name, b.name) || eq(a.negated_name, b.negated_name)) {
@@ -812,7 +859,7 @@ namespace reopts {
                     return true;
                 }
                 for (std::string_view balt : b.alt_names) {
-                    if (!alt.empty() && alt == balt) {
+                    if (eq(alt, balt)) {
                         return true;
                     }
                 }
@@ -861,7 +908,7 @@ namespace reopts {
             return false;
         }
 
-        template <typename Char, std::size_t N>
+        template <typename Style, typename Char, std::size_t N>
         consteval bool has_duplicate_spellings(
             std::array<BasicParamSpec<Char>, N> const& specs
         ) {
@@ -876,7 +923,7 @@ namespace reopts {
                     if (specs[j].is_subcommand) {
                         continue;
                     }
-                    if (spec_spellings_overlap(specs[i], specs[j])) {
+                    if (spec_spellings_overlap<Style>(specs[i], specs[j])) {
                         return true;
                     }
                 }
@@ -955,11 +1002,12 @@ namespace reopts {
         // Type-erased token loop: per (Char, Lex) — four instantiations per
         // TU, shared by all structs — instead of per (Struct, Style, Char,
         // Lex). The wrapper supplies the consteval specs table, the
-        // aggregate as `void*`, the seen array, and the subcommand hook
-        // (null when the struct declares no variant member); per-member
-        // stores still run through each spec's own `func`, instantiated
-        // per member as before. Match scans are raw index loops, so the
-        // loop instantiates no ranges machinery either.
+        // aggregate as `void*`, the seen array, the subcommand hook
+        // (null when the struct declares no variant member), and the
+        // Style's name comparator (a function pointer, chosen constevally
+        // per parse); per-member stores still run through each spec's own
+        // `func`, instantiated per member as before. Match scans are raw
+        // index loops, so the loop instantiates no ranges machinery either.
         template <typename Char, typename Lex>
         std::optional<BasicParseError<Char>> parse_loop(
             Lex lexer,
@@ -970,7 +1018,8 @@ namespace reopts {
             std::size_t arg_count,
             bool require_args,
             bool has_span,
-            detail::SubcommandDispatch<Char> dispatch_subcommand
+            detail::SubcommandDispatch<Char> dispatch_subcommand,
+            bool (*names_equal)(std::string_view, std::basic_string_view<Char>)
         ) {
             // The top-level invocation needs at least the program name, but
             // a dispatched subcommand may legitimately carry zero further
@@ -982,19 +1031,21 @@ namespace reopts {
                 };
             }
 
-            // Match helpers, loop-invariant (capture only the specs table):
-            // built once per parse, not once per token.
+            // Match helpers, loop-invariant (capture only the specs table
+            // and the Style comparator): built once per parse, not once
+            // per token. Shorts match exactly (single-char namespace);
+            // names, aliases, and negated spellings use the Style hook.
             auto match_named = [&](std::basic_string_view<Char> name) -> std::size_t {
                 for (std::size_t i = 0; i < specs.size(); ++i) {
                     auto const& s = specs[i];
                     if (s.is_positional() || s.is_subcommand) {
                         continue;
                     }
-                    if (detail::ascii_equal(s.name, name)) {
+                    if (names_equal(s.name, name)) {
                         return i;
                     }
                     for (std::string_view alt : s.alt_names) {
-                        if (detail::ascii_equal(alt, name)) {
+                        if (names_equal(alt, name)) {
                             return i;
                         }
                     }
@@ -1008,7 +1059,7 @@ namespace reopts {
                 for (std::size_t i = 0; i < specs.size(); ++i) {
                     auto const& s = specs[i];
                     if (!s.is_subcommand && !s.negated_name.empty() &&
-                        detail::ascii_equal(s.negated_name, name)) {
+                        names_equal(s.negated_name, name)) {
                         return i;
                     }
                 }
@@ -1283,8 +1334,8 @@ namespace reopts {
         // used to be merely unlikely (e.g. `no_cache` vs. negatable
         // `cache`) are now reachable: fail the build instead of routing
         // by match order.
-        static_assert(
-            !detail::has_duplicate_spellings(specs),
+            static_assert(
+                !detail::has_duplicate_spellings<Style>(specs),
             "Duplicate CLI spelling across params: names, shorts, aliases, and "
             "negated names must be unique"
         );
@@ -1332,19 +1383,20 @@ namespace reopts {
         if constexpr (detail::has_subcommand_member<Struct>()) {
             dispatch = &detail::dispatch_subcommand_slot<Struct, Style, Char>;
         }
-        if (auto err = detail::parse_loop<Char, Lex>(
-                lexer,
-                std::span<detail::BasicParamSpec<Char> const>{
-                    specs.data(), specs.size()
-                },
-                &result,
-                std::span<bool>{seen.data(), seen.size()},
-                cfg,
-                arg_count,
-                require_args,
-                detail::has_span_member<Struct>(),
-                dispatch
-            )) {
+            if (auto err = detail::parse_loop<Char, Lex>(
+                    lexer,
+                    std::span<detail::BasicParamSpec<Char> const>{
+                        specs.data(), specs.size()
+                    },
+                    &result,
+                    std::span<bool>{seen.data(), seen.size()},
+                    cfg,
+                    arg_count,
+                    require_args,
+                    detail::has_span_member<Struct>(),
+                    dispatch,
+                    detail::select_names_equal<Style, Char>()
+                )) {
             return std::expected<Struct, BasicParseError<Char>>(
                 std::unexpect, err->code, err->argv
             );
@@ -1413,29 +1465,32 @@ namespace reopts {
         );
     }
 
-    // Shared subcommand match+parse: exact match of `tok` against the
-    // primary cli-case type names and type-level `Alternate` aliases of
-    // V's alternatives, then the remainder parses recursively as the
-    // alternative. Single implementation for slot dispatch and bare
-    // variants; the caller decides what to do with the alternative.
-    // `require_args=false`: a bare subcommand token may carry zero args.
-    template <typename V, typename Style, typename Char>
-    std::expected<V, BasicParseError<Char>> parse_variant_alt(
-        std::basic_string_view<Char> tok,
-        std::span<Char const* const> rest,
-        BasicLexerConfig<Char> cfg
-    ) {
-        static constexpr auto alts = variant_alternatives<V>::infos();
-        template for (constexpr auto a : alts) {
-            bool named = ascii_equal(subcommand_primary_name<Style, a>(), tok);
-            if (!named) {
-                for (std::string_view alias : alt_names_of<a>()) {
-                    if (ascii_equal(alias, tok)) {
-                        named = true;
-                        break;
+        // Shared subcommand match+parse: Style-decided match of `tok`
+        // against the primary cli-case type names and type-level
+        // `Alternate` aliases of V's alternatives, then the remainder
+        // parses recursively as the alternative. Single implementation
+        // for slot dispatch and bare variants; the caller decides what
+        // to do with the alternative.
+        // `require_args=false`: a bare subcommand token may carry zero args.
+        template <typename V, typename Style, typename Char>
+        std::expected<V, BasicParseError<Char>> parse_variant_alt(
+            std::basic_string_view<Char> tok,
+            std::span<Char const* const> rest,
+            BasicLexerConfig<Char> cfg
+        ) {
+            static constexpr auto alts = variant_alternatives<V>::infos();
+            template for (constexpr auto a : alts) {
+                bool named = Style::template names_equal<Char>(
+                    subcommand_primary_name<Style, a>(), tok
+                );
+                if (!named) {
+                    for (std::string_view alias : alt_names_of<a>()) {
+                        if (Style::template names_equal<Char>(alias, tok)) {
+                            named = true;
+                            break;
+                        }
                     }
                 }
-            }
             if (named) {
                 auto sub = parse_struct<typename[:a:], Style, Char>(rest, cfg, false);
                 if (!sub) {
@@ -1457,19 +1512,21 @@ namespace reopts {
         std::basic_string_view<Char> rest,
         BasicLexerConfig<Char> cfg
     ) {
-        static constexpr auto alts = variant_alternatives<V>::infos();
-        template for (constexpr auto a : alts) {
-            bool named = ascii_equal(subcommand_primary_name<Style, a>(), tok);
-            if (!named) {
-                for (std::string_view alias : alt_names_of<a>()) {
-                    if (ascii_equal(alias, tok)) {
-                        named = true;
-                        break;
+            static constexpr auto alts = variant_alternatives<V>::infos();
+            template for (constexpr auto a : alts) {
+                bool named = Style::template names_equal<Char>(
+                    subcommand_primary_name<Style, a>(), tok
+                );
+                if (!named) {
+                    for (std::string_view alias : alt_names_of<a>()) {
+                        if (Style::template names_equal<Char>(alias, tok)) {
+                            named = true;
+                            break;
+                        }
                     }
                 }
-            }
-            if (named) {
-                auto sub = parse_cmdline<typename[:a:], Style, Char>(rest, cfg, false);
+                if (named) {
+                    auto sub = parse_cmdline<typename[:a:], Style, Char>(rest, cfg, false);
                 if (!sub) {
                     return std::expected<V, BasicParseError<Char>>(
                         std::unexpect, sub.error().code, sub.error().argv

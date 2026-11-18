@@ -143,24 +143,29 @@ consteval std::string_view subcommand_primary_name() {
 
 // One ordered pair of distinct alternatives: primary-vs-primary,
 // primary-vs-alias, alias-vs-alias. Empty spellings never collide
-// (mirrors `spec_spellings_overlap`).
+// (mirrors `spec_spellings_overlap`); comparison uses the Style's
+// matcher so a case-only collision under a folding style still fails
+// the build.
 template <typename Style, std::meta::info A, std::meta::info B>
 consteval bool subcommand_pair_unique() {
-    if (subcommand_primary_name<Style, A>() == subcommand_primary_name<Style, B>()) {
+    auto eq = [](std::string_view x, std::string_view y) {
+        return !x.empty() && !y.empty() && Style::template names_equal<char>(x, y);
+    };
+    if (eq(subcommand_primary_name<Style, A>(), subcommand_primary_name<Style, B>())) {
         return false;
     }
     for (std::string_view x : alt_names_of<A>()) {
-        if (!x.empty() && x == subcommand_primary_name<Style, B>()) {
+        if (eq(x, subcommand_primary_name<Style, B>())) {
             return false;
         }
         for (std::string_view y : alt_names_of<B>()) {
-            if (!x.empty() && !y.empty() && x == y) {
+            if (eq(x, y)) {
                 return false;
             }
         }
     }
     for (std::string_view y : alt_names_of<B>()) {
-        if (!y.empty() && y == subcommand_primary_name<Style, A>()) {
+        if (eq(y, subcommand_primary_name<Style, A>())) {
             return false;
         }
     }
@@ -168,10 +173,11 @@ consteval bool subcommand_pair_unique() {
 }
 
 // Primary names plus type-level `[[=Alternate{"..."}]]` aliases must
-// be unique across alternatives: dispatch is an exact match, so a
-// collision would be silently unroutable. Nested `template for`
-// keeps every compared info a constant expression (a runtime index
-// into the array is not); a command never collides with itself.
+// be unique across alternatives: dispatch matches with the Style's
+// comparator, so a collision would be silently unroutable. Nested
+// `template for` keeps every compared info a constant expression (a
+// runtime index into the array is not); a command never collides with
+// itself.
 template <typename Style, std::meta::info Member>
 consteval bool subcommand_names_unique() {
     static constexpr auto alts = subcommand_alternatives<Member>();

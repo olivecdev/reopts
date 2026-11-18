@@ -1,12 +1,15 @@
 #include <boost/ut.hpp>
+#include <chrono>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
 #include <initializer_list>
 #include <new>
 #include <reopts/reopts.hpp>
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -160,6 +163,88 @@ namespace {
     struct WDateArgs {
         [[=reopts::Format{"%Y-%m-%d"}]] std::chrono::sys_days date;
         std::wstring                                     input;
+    };
+
+    struct DurationArgs {
+        std::chrono::milliseconds        timeout;
+        std::string                      input;
+    };
+
+    struct OptDurationArgs {
+        std::optional<std::chrono::seconds> wait;
+        std::string                         input;
+    };
+
+    struct VecDurationArgs {
+        std::vector<std::chrono::milliseconds> timeout;
+        std::string                            input;
+    };
+
+    struct WDurationArgs {
+        std::chrono::milliseconds timeout;
+        std::wstring              input;
+    };
+
+    // No Format: per-type default kicks in.
+    struct DefaultDateArgs {
+        std::chrono::sys_days date;
+        std::string           input;
+    };
+
+    struct WDefaultDateArgs {
+        std::chrono::sys_days date;
+        std::wstring          input;
+    };
+
+    struct DefaultStampArgs {
+        std::chrono::sys_seconds stamp;
+        std::string              input;
+    };
+
+    struct OverrideDateArgs {
+        [[=reopts::Format{"%d.%m.%Y"}]] std::chrono::sys_days date;
+        std::string                                      input;
+    };
+
+    struct YmdArgs {
+        std::chrono::year_month_day ymd;
+        std::string                 input;
+    };
+
+    struct PathArgs {
+        std::filesystem::path input;
+        std::string           mode;
+    };
+
+    struct WPathArgs {
+        std::filesystem::path input;
+        std::wstring          mode;
+    };
+
+    struct OptPathArgs {
+        std::optional<std::filesystem::path> input;
+        std::string                          mode;
+    };
+
+    // Parsed with PowerShellStyle (PascalCase names, `-` longs, `:`
+    // separator, `No` negation, case-insensitive matching).
+    struct PowerArgs {
+        int                  port;
+        bool                 verbose = false;
+        [[=reopts::No]] bool sync    = true;
+        std::string          input;
+    };
+
+    struct PsAdd {
+        std::string file;
+    };
+
+    struct [[=reopts::Alternate{"rm"}]] PsRemove {
+        std::string file;
+    };
+
+    struct PowerTool {
+        std::variant<PsAdd, PsRemove> cmd;
     };
 
     struct TrailArgs {
@@ -751,6 +836,249 @@ int main() {
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidFormat);
         expect(res.error().argv == "date");
+    };
+
+    "chrono_default_format"_test = [] {
+        using namespace std::chrono;
+        // sys_days without Format: default %Y-%m-%d.
+        auto res = parse<DefaultDateArgs>({"--input=a", "--date=2026-11-18"});
+        expect(res.has_value());
+        expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+        auto bad = parse<DefaultDateArgs>({"--input=a", "--date=2026-13-01"});
+        expect(!bad.has_value());
+        expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "chrono_default_format_wide"_test = [] {
+        using namespace std::chrono;
+        wchar_t const*                  wargv[] = {L"--date=2026-11-18", L"--input=a"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto res = reopts::detail::parse_struct<WDefaultDateArgs>(span);
+        expect(res.has_value());
+        expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+    };
+
+    "chrono_default_datetime"_test = [] {
+        using namespace std::chrono;
+        auto res =
+            parse<DefaultStampArgs>({"--input=a", "--stamp=2026-11-18T12:34:56"});
+        expect(res.has_value());
+        expect(res->stamp == sys_days{year_month_day{year{2026}, month{11}, day{18}}} +
+                                12h + 34min + 56s);
+    };
+
+    "chrono_default_calendrical"_test = [] {
+        using namespace std::chrono;
+        auto res = parse<YmdArgs>({"--input=a", "--ymd=2026-11-18"});
+        expect(res.has_value());
+        expect(res->ymd == year_month_day{year{2026}, month{11}, day{18}});
+    };
+
+    "chrono_explicit_format_overrides_default"_test = [] {
+        using namespace std::chrono;
+        auto res = parse<OverrideDateArgs>({"--input=a", "--date=18.11.2026"});
+        expect(res.has_value());
+        expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
+        auto bad = parse<OverrideDateArgs>({"--input=a", "--date=2026-11-18"});
+        expect(!bad.has_value());
+        expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "duration_suffix_units"_test = [] {
+        using namespace std::chrono;
+        auto ms = [](std::initializer_list<char const*> a) {
+            auto res = parse<DurationArgs>(a);
+            expect(res.has_value());
+            return res->timeout;
+        };
+        expect(ms({"--timeout=500ms", "--input=a"}) == milliseconds(500));
+        expect(ms({"--timeout=2s", "--input=a"}) == milliseconds(2000));
+        expect(ms({"--timeout=1.5s", "--input=a"}) == milliseconds(1500));
+        expect(ms({"--timeout=1min", "--input=a"}) == milliseconds(60000));
+        expect(ms({"--timeout=2m", "--input=a"}) == milliseconds(120000));
+        expect(ms({"--timeout=2h", "--input=a"}) == milliseconds(7200000));
+        expect(ms({"--timeout=1d", "--input=a"}) == milliseconds(86400000));
+        expect(ms({"--timeout=1w", "--input=a"}) == milliseconds(604800000));
+        expect(ms({"--timeout=250us", "--input=a"}) == milliseconds(0));
+        expect(ms({"--timeout=42ns", "--input=a"}) == milliseconds(0));
+        expect(ms({"--timeout=5", "--input=a"}) == milliseconds(5));
+        expect(ms({"--timeout=-5s", "--input=a"}) == milliseconds(-5000));
+        expect(ms({"--timeout=+3s", "--input=a"}) == milliseconds(3000));
+        expect(ms({"--timeout", "500ms", "--input=a"}) == milliseconds(500));
+        // Truncation toward zero, like duration_cast.
+        auto secs = parse<OptDurationArgs>({"--wait=1500ms", "--input=a"});
+        expect(secs.has_value());
+        expect(secs->wait == seconds(1));
+    };
+
+    "duration_suffix_wide"_test = [] {
+        using namespace std::chrono;
+        wchar_t const*                  wargv[] = {L"--timeout=2s", L"--input=a"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto res = reopts::detail::parse_struct<WDurationArgs>(span);
+        expect(res.has_value());
+        expect(res->timeout == milliseconds(2000));
+        auto direct = reopts::parse_value<std::chrono::milliseconds, wchar_t>(L"500ms");
+        expect(direct.has_value());
+        expect(*direct == milliseconds(500));
+    };
+
+    "duration_suffix_invalid"_test = [] {
+        auto bad = [](std::initializer_list<char const*> a) {
+            auto res = parse<DurationArgs>(a);
+            expect(!res.has_value());
+            return res.error().code;
+        };
+        using reopts::ParseErrc;
+        expect(bad({"--timeout=ms", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=5MS", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=10x", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=1.2.3s", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=5 s", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=5.", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=.5s", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout=", "--input=a"}) == ParseErrc::EmptyValue);
+        expect(bad({"--timeout=99999999999999999999999s", "--input=a"}) == ParseErrc::InvalidFormat);
+        expect(bad({"--timeout"}) == ParseErrc::EmptyValue);
+    };
+
+    "duration_direct_parse_value"_test = [] {
+        using namespace std::chrono;
+        auto ok = reopts::parse_value<milliseconds>("500ms");
+        expect(ok.has_value());
+        expect(*ok == milliseconds(500));
+        auto bad = reopts::parse_value<milliseconds>("10x");
+        expect(!bad.has_value());
+        expect(bad.error() == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "duration_optional_and_vector"_test = [] {
+        using namespace std::chrono;
+        auto absent = parse<OptDurationArgs>({"--input=a"});
+        expect(absent.has_value());
+        expect(!absent->wait.has_value());
+        auto present = parse<OptDurationArgs>({"--wait=90s", "--input=a"});
+        expect(present.has_value());
+        expect(present->wait == seconds(90));
+        auto vec = parse<VecDurationArgs>({"--timeout=1s", "--timeout=500ms", "--input=a"});
+        expect(vec.has_value());
+        expect(vec->timeout.size() == 2ul);
+        expect(vec->timeout[0] == milliseconds(1000));
+        expect(vec->timeout[1] == milliseconds(500));
+    };
+
+    "message_phrases"_test = [] {
+        using reopts::BasicParseError;
+        using reopts::ParseErrc;
+        expect(reopts::message(BasicParseError<char>{ParseErrc::NoArguments}) ==
+               "no arguments provided");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::MissingRequiredParam, "port"}) ==
+               "missing required parameter 'port'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::InvalidParam, "verbose"}) ==
+               "unknown parameter 'verbose'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::InvalidSubcommand, "add"}) ==
+               "unknown subcommand 'add'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::InvalidFormat, "port"}) ==
+               "invalid value for 'port'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::InvalidChoice, "format"}) ==
+               "invalid choice for 'format'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::EmptyValue, "port"}) ==
+               "empty value for 'port'");
+        expect(
+            reopts::message(BasicParseError<char>{
+                ParseErrc::TrailingArgsNotSupported, "extra"}) ==
+            "trailing arguments not supported 'extra'");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::NoKVSeparator}) ==
+               "missing key/value separator");
+        expect(reopts::message(BasicParseError<char>{ParseErrc::MissingParamPrefix}) ==
+               "missing parameter prefix");
+        // Wide: phrases widen, the view is borrowed as-is.
+        expect(
+            reopts::message(
+                reopts::BasicParseError<wchar_t>{ParseErrc::InvalidParam, L"verbose"}) ==
+            L"unknown parameter 'verbose'");
+        expect(reopts::message(reopts::BasicParseError<wchar_t>{
+                   ParseErrc::MissingRequiredParam}) == L"missing required parameter");
+    };
+
+    "path_member"_test = [] {
+        auto res = parse<PathArgs>({"--input=/tmp/foo.txt", "--mode=x"});
+        expect(res.has_value());
+        expect(res->input == "/tmp/foo.txt");
+        expect(res->input.filename() == "foo.txt");
+        auto absent = parse<OptPathArgs>({"--mode=x"});
+        expect(absent.has_value());
+        expect(!absent->input.has_value());
+        auto present = parse<OptPathArgs>({"--input=rel/bar.txt", "--mode=x"});
+        expect(present.has_value());
+        expect(present->input == "rel/bar.txt");
+    };
+
+    "path_member_wide"_test = [] {
+        wchar_t const*                  wargv[] = {L"--input=/tmp/x", L"--mode=y"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto res = reopts::detail::parse_struct<WPathArgs>(span);
+        expect(res.has_value());
+        expect(res->input == L"/tmp/x");
+        expect(res->mode == L"y");
+    };
+
+    "powershell_names"_test = [] {
+        auto ps = [](std::initializer_list<char const*> a) {
+            std::vector<char const*>     storage{a};
+            std::span<char const* const> span{storage.data(), storage.size()};
+            return reopts::detail::parse_struct<PowerArgs, reopts::PowerShellStyle>(span);
+        };
+        // PascalCase names, `:` separator, `-` longs.
+        auto res = ps({"-Port:8080", "-Input:a"});
+        expect(res.has_value());
+        expect(res->port == 8080);
+        expect(res->input == "a");
+        expect(res->verbose == false);
+        expect(res->sync == true);
+        // Case-insensitive matching, spaced values, flags.
+        auto folded = ps({"-port", "8080", "-input:a", "-VERBOSE", "-nosync"});
+        expect(folded.has_value());
+        expect(folded->port == 8080);
+        expect(folded->verbose == true);
+        expect(folded->sync == false);
+        // `=` is not a separator here: the whole thing is an unknown name.
+        auto bad = ps({"-Port=8080", "-Input:a"});
+        expect(!bad.has_value());
+        expect(bad.error().code == reopts::ParseErrc::InvalidParam);
+        // Unknown names still error.
+        auto unknown = ps({"-Foo=1", "-Port:1", "-Input=a"});
+        expect(!unknown.has_value());
+        expect(unknown.error().code == reopts::ParseErrc::InvalidParam);
+        // Naming is PascalCase.
+        expect(
+            reopts::PowerShellStyle::convert_identifier_to_cli_case("input_path") ==
+            "InputPath");
+        expect(
+            reopts::PowerShellStyle::convert_identifier_to_cli_case("inputPath") ==
+            "InputPath");
+    };
+
+    "powershell_subcommand"_test = [] {
+        // Primary names are the PascalCase type names; matching folds case.
+        const char* argv[] = {"tool", "psadd", "-File:x"};
+        auto        res = reopts::parse<PowerTool, reopts::PowerShellStyle>(
+            std::span<char const* const>{argv, 3});
+        expect(res.has_value());
+        expect(std::holds_alternative<PsAdd>(res->value.cmd));
+        expect(std::get<PsAdd>(res->value.cmd).file == "x");
+        // Case-insensitive dispatch: `PSREMOVE` matches `PsRemove`.
+        const char* argv2[] = {"tool", "PSREMOVE", "-File:y"};
+        auto        res2 = reopts::parse<PowerTool, reopts::PowerShellStyle>(
+            std::span<char const* const>{argv2, 3});
+        expect(res2.has_value());
+        expect(std::holds_alternative<PsRemove>(res2->value.cmd));
+        // Type-level aliases work too.
+        const char* argv3[] = {"tool", "RM", "-File:z"};
+        auto        res3 = reopts::parse<PowerTool, reopts::PowerShellStyle>(
+            std::span<char const* const>{argv3, 3});
+        expect(res3.has_value());
+        expect(std::holds_alternative<PsRemove>(res3->value.cmd));
     };
 
     "span_captures_remainder"_test = [] {
