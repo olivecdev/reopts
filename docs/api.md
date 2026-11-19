@@ -268,8 +268,16 @@ it would be silently dead):
 Units: `ns us ms s m min h d w` (lowercase ASCII only; `m` = minutes).
 A bare number counts in the target period (`--retries 5` into
 `seconds` is 5 s). Fractions truncate toward zero (`1500ms` into
-`seconds` is 1 s). Out-of-range counts (and negatives into unsigned
-reps) are `InvalidFormat`. Wide values transcode via stack buffers.
+`seconds` is 1 s). Wide values transcode via stack buffers.
+
+Counts compute as exact integer ticks (value × unit ÷ period, no
+floating point anywhere): boundary values like `INT64_MAX`,
+`UINT64_MAX`, and `2^53 + 1` nanoseconds are exact on every
+platform. Out-of-range counts (and negatives into unsigned reps;
+`-0` is still zero) are `InvalidFormat`. Up to 19 fraction digits
+are significant — extras are consumed but dropped before truncation.
+Floating reps (`duration<double, …>`) keep the historical approximate
+`long double` path instead.
 
 **Dates, times, calendrical** (`sys_days`, `sys_seconds`,
 `year_month_day`, …) parse `from_stream` with a per-type default
@@ -286,6 +294,16 @@ format; an explicit `Format` overrides it:
 Sub-second inputs need an explicit `Format` with fraction handling;
 without one only whole seconds parse. Full consumption is required
 (trailing junk is `InvalidFormat`, like `42abc`).
+
+Supported clocks are `system_clock` and `local_time` time points,
+durations, and the calendrical types in the table. `steady_clock`,
+`file_clock`, and custom clocks are build errors — `from_stream`
+has no support for them, and the diagnostic names the member.
+Nested wrappers (`optional<vector<…>>` and friends) are build errors
+for every member type, chrono included.
+
+Parsing uses the classic locale regardless of the application's
+global locale: weekday/month names are English, whitespace is ASCII.
 
 ## Custom value types (`value_parser`)
 

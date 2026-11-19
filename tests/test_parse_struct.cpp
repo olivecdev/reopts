@@ -4,6 +4,7 @@
 #include <expected>
 #include <filesystem>
 #include <initializer_list>
+#include <locale>
 #include <new>
 #include <reopts/reopts.hpp>
 #include <span>
@@ -183,6 +184,26 @@ namespace {
     struct WDurationArgs {
         std::chrono::milliseconds timeout;
         std::wstring              input;
+    };
+
+    struct U64DurationArgs {
+        std::chrono::duration<unsigned long long, std::milli> timeout;
+        std::string                                           input;
+    };
+
+    struct NanosArgs {
+        std::chrono::nanoseconds timeout;
+        std::string              input;
+    };
+
+    struct FDurationArgs {
+        std::chrono::duration<double, std::milli> timeout;
+        std::string                               input;
+    };
+
+    struct WeekdayArgs {
+        std::chrono::weekday day;
+        std::string          input;
     };
 
     // No Format: per-type default kicks in.
@@ -1074,6 +1095,144 @@ int main() {
         expect(vec->timeout.size() == 2ul);
         expect(vec->timeout[0] == milliseconds(1000));
         expect(vec->timeout[1] == milliseconds(500));
+    };
+
+    "duration_int64_boundaries"_test = [] {
+        using namespace std::chrono;
+        // Exact at the bounds: integer ticks, no float rounding.
+        auto ok = parse<DurationArgs>({"--timeout=9223372036854775807ms", "--input=a"});
+        expect(ok.has_value());
+        expect(ok->timeout == milliseconds(9223372036854775807LL));
+        auto over = parse<DurationArgs>({"--timeout=9223372036854775808ms", "--input=a"});
+        expect(!over.has_value());
+        expect(over.error().code == reopts::ParseErrc::InvalidFormat);
+        auto neg = parse<DurationArgs>({"--timeout=-9223372036854775808ms", "--input=a"});
+        expect(neg.has_value());
+        expect(neg->timeout == milliseconds(-9223372036854775807LL - 1));
+        auto under = parse<DurationArgs>({"--timeout=-9223372036854775809ms", "--input=a"});
+        expect(!under.has_value());
+        expect(under.error().code == reopts::ParseErrc::InvalidFormat);
+        // Boundaries through unit scaling: exact, not rounded.
+        auto s_ok = parse<OptDurationArgs>({"--wait=9223372036854775807s", "--input=a"});
+        expect(s_ok.has_value());
+        expect(s_ok->wait == seconds(9223372036854775807LL));
+        auto s_over = parse<OptDurationArgs>({"--wait=9223372036854775808s", "--input=a"});
+        expect(!s_over.has_value());
+        expect(s_over.error().code == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "duration_uint64_boundaries"_test = [] {
+        using namespace std::chrono;
+        using ums = duration<unsigned long long, std::milli>;
+        auto max  = parse<U64DurationArgs>({"--timeout=18446744073709551615ms", "--input=a"});
+        expect(max.has_value());
+        expect(max->timeout == ums(18446744073709551615ULL));
+        auto over = parse<U64DurationArgs>({"--timeout=18446744073709551616ms", "--input=a"});
+        expect(!over.has_value());
+        expect(over.error().code == reopts::ParseErrc::InvalidFormat);
+        // 2^63 fits an unsigned rep but not a signed one.
+        auto pow2 = parse<U64DurationArgs>({"--timeout=9223372036854775808ms", "--input=a"});
+        expect(pow2.has_value());
+        expect(pow2->timeout == ums(9223372036854775808ULL));
+        auto neg = parse<U64DurationArgs>({"--timeout=-5ms", "--input=a"});
+        expect(!neg.has_value());
+        expect(neg.error().code == reopts::ParseErrc::InvalidFormat);
+        // Explicit negative zero is still zero.
+        auto negzero = parse<U64DurationArgs>({"--timeout=-0ms", "--input=a"});
+        expect(negzero.has_value());
+        expect(negzero->timeout == ums(0));
+    };
+
+    "duration_nanos_large"_test = [] {
+        using namespace std::chrono;
+        // 2^53 + 1: not representable in a double — exact here.
+        auto exact = parse<NanosArgs>({"--timeout=9007199254740993ns", "--input=a"});
+        expect(exact.has_value());
+        expect(exact->timeout == nanoseconds(9007199254740993LL));
+        auto max = parse<NanosArgs>({"--timeout=9223372036854775807ns", "--input=a"});
+        expect(max.has_value());
+        expect(max->timeout == nanoseconds::max());
+        auto over = parse<NanosArgs>({"--timeout=9223372036854775808ns", "--input=a"});
+        expect(!over.has_value());
+        expect(over.error().code == reopts::ParseErrc::InvalidFormat);
+    };
+
+    "duration_fraction_truncation"_test = [] {
+        using namespace std::chrono;
+        // Toward zero, pinned.
+        auto down = parse<DurationArgs>({"--timeout=1.999s", "--input=a"});
+        expect(down.has_value());
+        expect(down->timeout == milliseconds(1999));
+        // Digits past 19 are consumed but dropped, then truncated.
+        auto dropped = parse<DurationArgs>({"--timeout=1.00000000000000000001s", "--input=a"});
+        expect(dropped.has_value());
+        expect(dropped->timeout == milliseconds(1000));
+        auto sub = parse<NanosArgs>({"--timeout=0.00000000000000000001s", "--input=a"});
+        expect(sub.has_value());
+        expect(sub->timeout == nanoseconds(0));
+        auto negfrac = parse<DurationArgs>({"--timeout=-1.5s", "--input=a"});
+        expect(negfrac.has_value());
+        expect(negfrac->timeout == milliseconds(-1500));
+    };
+
+    "duration_boundaries_wide"_test = [] {
+        using namespace std::chrono;
+        wchar_t const* wargv[] = {L"--timeout=9223372036854775807ms", L"--input=a"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto                            res = reopts::detail::parse_struct<WDurationArgs>(span);
+        expect(res.has_value());
+        expect(res->timeout == milliseconds(9223372036854775807LL));
+        auto over = reopts::parse_value<milliseconds, wchar_t>(L"9223372036854775808ms");
+        expect(!over.has_value());
+        expect(over.error() == reopts::ParseErrc::InvalidFormat);
+        auto uok = reopts::parse_value<duration<unsigned long long, std::milli>, wchar_t>(
+            L"18446744073709551615ms"
+        );
+        expect(uok.has_value());
+    };
+
+    "duration_floating_rep"_test = [] {
+        using namespace std::chrono;
+        // Floating reps keep the approximate long-double path.
+        auto res = parse<FDurationArgs>({"--timeout=1.5s", "--input=a"});
+        expect(res.has_value());
+        expect(res->timeout == duration<double, std::milli>(1500.0));
+    };
+
+    "chrono_classic_locale"_test = [] {
+        using namespace std::chrono;
+        // Weekday names parse in the classic locale no matter what the
+        // application installed globally (skipped when pt_BR is missing).
+        struct GlobalGuard {
+            std::locale prev;
+            bool        installed = false;
+            GlobalGuard() {
+                try {
+                    prev      = std::locale::global(std::locale("pt_BR.utf8"));
+                    installed = true;
+                } catch (...) {}
+            }
+            ~GlobalGuard() {
+                if (installed) {
+                    std::locale::global(prev);
+                }
+            }
+        };
+        GlobalGuard guard;
+        if (!guard.installed) {
+            return;
+        }
+        auto res = parse<WeekdayArgs>({"--day=Wed", "--input=a"});
+        expect(res.has_value());
+        expect(res->day == Wednesday);
+        // Numerics are unaffected either way.
+        auto date = parse<DefaultDateArgs>({"--input=a", "--date=2026-11-18"});
+        expect(date.has_value());
+        expect(
+            date->date == sys_days{
+                              year_month_day{year{2026}, month{11}, day{18}}
+        }
+        );
     };
 
     "message_phrases"_test = [] {
