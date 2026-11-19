@@ -229,6 +229,19 @@ int main() {
         expect(res.error().argv == "nope");
     };
 
+    "empty_token_never_dispatches"_test = [] {
+        // M1: an explicit `""` argv element is a positional value, never
+        // a spelling — it cannot dispatch a subcommand slot or a bare
+        // variant (empty spellings are unrepresentable).
+        auto res = parse<Tool>({""});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
+        expect(res.error().argv == "");
+        auto bare = parse_top<Cmds>({"tool", ""});
+        expect(!bare.has_value());
+        expect(bare.error().code == reopts::ParseErrc::InvalidSubcommand);
+    };
+
     "parse_bare_variant"_test = [] {
         auto res = parse_top<Cmds>({"tool", "add", "--count", "2", "x.txt"});
         expect(res.has_value());

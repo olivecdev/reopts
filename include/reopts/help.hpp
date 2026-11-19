@@ -165,6 +165,11 @@ namespace detail {
     // only the narrow names are needed, the setter is ignored.
     template <typename Struct, typename Style>
     consteval auto describe_help() {
+        // L1 struct blurb (member payloads are checked in make_spec
+        // below): at most one Help annotation, no embedded NUL.
+        static_assert(
+            help_annotations_valid<^^Struct>(), help_msg<^^Struct>()
+        );
         static constexpr auto ctx = std::meta::access_context::current();
         static constexpr auto members =
             std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));

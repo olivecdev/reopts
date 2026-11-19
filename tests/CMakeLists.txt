@@ -20,3 +20,33 @@ add_reopts_test(reopts_lexer_tests test_lexer.cpp)
 add_reopts_test(reopts_parse_struct_tests test_parse_struct.cpp REFLECTION)
 add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
 add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
+
+# Session 03 compile-fail tests: each TU under neg/ must NOT compile.
+# Inverted `try_compile` at configure time — success configures-fails.
+# This is the one shared mechanism for negative schema tests; later
+# sessions reuse it, they do not invent a second one.
+function(add_reopts_neg_test name)
+    try_compile(OK
+        ${CMAKE_CURRENT_BINARY_DIR}/neg/${name}
+        SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/neg/${name}.cpp
+        CMAKE_FLAGS "-DCMAKE_CXX_STANDARD=26"
+                    "-DINCLUDE_DIRECTORIES=${PROJECT_SOURCE_DIR}/include"
+        COMPILE_DEFINITIONS -freflection
+        OUTPUT_VARIABLE OUT)
+    if(OK)
+        message(FATAL_ERROR "neg test '${name}' unexpectedly compiled:\n${OUT}")
+    endif()
+endfunction()
+
+add_reopts_neg_test(neg_anonymous_union)
+add_reopts_neg_test(neg_bare_variant_collision)
+add_reopts_neg_test(neg_variant_alias_collision)
+add_reopts_neg_test(neg_empty_alternate)
+add_reopts_neg_test(neg_underscore_member)
+add_reopts_neg_test(neg_empty_subcommand_alias)
+add_reopts_neg_test(neg_non_ascii_member)
+add_reopts_neg_test(neg_non_ascii_alias)
+add_reopts_neg_test(neg_duplicate_format)
+add_reopts_neg_test(neg_nul_format)
+add_reopts_neg_test(neg_separator_alias)
+add_reopts_neg_test(neg_dash_subcommand_alias)

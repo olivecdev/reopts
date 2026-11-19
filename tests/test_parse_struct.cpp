@@ -422,6 +422,19 @@ int main() {
         expect(res.error().argv == "count");
     };
 
+    "wide_non_ascii_values_rejected"_test = [] {
+        // M6: narrow_copy rejects non-ASCII code units (and negatives on
+        // signed-wchar_t platforms) instead of truncating them.
+        auto bad = reopts::parse_value<int, wchar_t>(L"\u00e9");
+        expect(!bad.has_value());
+        expect(bad.error() == reopts::ParseErrc::InvalidFormat);
+        wchar_t const neg[] = {(wchar_t)-1};
+        auto bad2 =
+            reopts::parse_value<int, wchar_t>(std::wstring_view{neg, 1});
+        expect(!bad2.has_value());
+        expect(bad2.error() == reopts::ParseErrc::InvalidFormat);
+    };
+
     "named_empty_args"_test = [] {
         auto res = parse<ServerArgs>({});
         expect(!res.has_value());

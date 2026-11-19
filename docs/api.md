@@ -59,16 +59,20 @@ use site. `annotations.hpp:9-68`.
 | annotation | spelling | effect |
 |---|---|---|
 | `Short` | `[[=reopts::Short{'v'}]]` | `-v` (or `-v<value>` / `-v=<value>`). ASCII letters only (digits never match standalone `-5`, which lexes as a number); needs a short-capable style |
-| `Alternate` | `[[=reopts::Alternate{"verbose"}]]` | extra `--verbose` spelling (long-only, even 1-char) |
-| `Pos` | `[[=reopts::Pos]]` | positional: filled in struct order, not by name |
+| `Alternate` | `[[=reopts::Alternate{"verbose"}]]` | extra `--verbose` spelling (long-only, even 1-char). Must be non-empty ASCII with no style separator (`=`/`:`) or control characters; a subcommand-alternative alias must additionally not start with `-`. Violations are **build errors** |
+| `Pos` | `[[=reopts::Pos]]` | positional: filled in struct order, not by name. A non-`Pos` member whose name converts to empty (e.g. `_`) is a **build error**, not a silent positional |
 | `Count` | `[[=reopts::Count]]` | counter on an integral: each presence increments (`-vvv` with `Short`) |
 | `Explicit` | `[[=reopts::Explicit]]` | bool also accepts `--flag=false` / `--flag false`; bare still means `true` |
 | `No` | `[[=reopts::No]]` | bool also accepts `--no-<name>` (always `false`, never takes a value) |
-| `Format` | `[[=reopts::Format{"%Y-%m-%d"}]]` | chrono `from_stream` format override (optional; per-type defaults apply; forbidden on durations) |
-| `Help` | `[[=reopts::Help{"..."}]]` | description (member) or blurb (struct) for `help_message` |
+| `Format` | `[[=reopts::Format{"%Y-%m-%d"}]]` | chrono `from_stream` format override (optional; per-type defaults apply; forbidden on durations). At most one per member, no embedded NUL |
+| `Help` | `[[=reopts::Help{"..."}]]` | description (member) or blurb (struct) for `help_message`. At most one per member/struct, no embedded NUL |
 
 Duplicate spellings across names, shorts, aliases, and negated names are a
-**build error**, not a routing decision.
+**build error**, not a routing decision. So are non-ASCII member CLI names,
+negated names, and aliases (CLI matching is ASCII-only by construction);
+anonymous unions/unnamed members (unsupported in a schema); and bare
+top-level `std::variant` alternatives with colliding names — they get the
+same uniqueness check as member subcommand slots.
 
 ## Type conventions
 

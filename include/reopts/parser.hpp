@@ -13,6 +13,7 @@
 #include <array>
 #include <charconv>
 #include <concepts>
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <meta>
@@ -197,10 +198,14 @@ namespace reopts {
                 return false;
             }
             for (std::size_t i = 0; i < src.size(); ++i) {
-                if (src[i] > static_cast<Char>(127)) {
+                // int32_t (not Char): covers 16/32-bit wchar_t with no
+                // -Wtype-limits risk on unsigned platforms, and rejects
+                // negatives (sign-extended UTF-8 bytes) on signed ones.
+                std::int32_t v = src[i];
+                if (v < 0 || v > 127) {
                     return false;
                 }
-                dst[i] = static_cast<char>(src[i]);
+                dst[i] = static_cast<char>(v);
             }
             out_len = src.size();
             return true;
@@ -552,6 +557,7 @@ namespace reopts {
         // variable, since `std::string` is not a literal type.
         template <typename Style, std::meta::info Member>
         consteval std::string_view negated_cli_name_of() {
+            require_identifier<Member>();
             constexpr std::string_view prefix = Style::template negation_prefix<char>();
             constexpr std::string_view id     = std::meta::identifier_of(Member);
             constexpr std::size_t      n =
@@ -721,8 +727,7 @@ namespace reopts {
                 "subcommand variants take no param annotations; annotate the alternative structs instead"
             );
             static_assert(
-                subcommand_names_unique<Style, Member>(),
-                "Subcommand names (primary cli-case type names and Alternate aliases) must be unique"
+                subcommand_slot_names_valid<Style, Member>(), subcommand_slot_msg<Style, Member>()
             );
             using MemberType = typename[:type_of(Member):];
             // The member name borrows narrowly so a missing required
@@ -760,6 +765,46 @@ namespace reopts {
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);
             constexpr bool chrono_member = is_chrono_v<MemberType>;
+            // Schema validation first (session 03): identifier, spellings,
+            // annotation payloads — so a broken schema reports the schema
+            // defect, not a downstream routing assert. Messages are P2741
+            // consteval-built strings naming the offender.
+            static_assert(
+                std::meta::has_identifier(Member), anonymous_member_msg<Struct>()
+            );
+            // M6 ASCII-only: CLI names derive from identifiers, but
+            // identifiers may carry non-ASCII bytes — reject at the schema,
+            // keeping the runtime widening compares valid.
+            static_assert(
+                is_ascii(cli_name_of<Style, Member>()), non_ascii_name_msg<Style, Member>()
+            );
+            static_assert(
+                !negatable || is_ascii(negated_cli_name_of<Style, Member>()),
+                std::string("reopts: member '") + target_tag<Member>() +
+                    std::string("' has a non-ASCII negated CLI name '") +
+                    std::string(negated_cli_name_of<Style, Member>()) +
+                    std::string("'; rename the member (CLI matching is ASCII-only)")
+            );
+            // M1 empty spellings are unrepresentable: a non-positional
+            // member with an empty cli-case name (e.g. `_`) is a build
+            // error, not a silent positional. `BasicParamSpec::is_positional()`
+            // (empty name) is then reachable only through the explicit
+            // `[[=Pos]]` arm below — no separate bit needed.
+            static_assert(
+                is_positional(Member) || !cli_name_of<Style, Member>().empty(),
+                empty_name_msg<Member>()
+            );
+            // M1/M6/L1 per Alternate spelling (member aliases).
+            static_assert(
+                member_alt_spellings_valid<Style, Member>(), bad_member_alt_msg<Style, Member>()
+            );
+            // L1 annotation payloads: at most one, no embedded NUL.
+            static_assert(
+                format_annotations_valid<Member>(), format_msg<Member>()
+            );
+            static_assert(
+                help_annotations_valid<Member>(), help_msg<Member>()
+            );
             static_assert(
                 !explicit_value || boolean,
                 "ExplicitValue applies only to bool (or optional<bool>) members"
@@ -1092,6 +1137,12 @@ namespace reopts {
             // per token. Shorts match exactly (single-char namespace);
             // names, aliases, and negated spellings use the Style hook.
             auto match_named = [&](std::basic_string_view<Char> name) -> std::size_t {
+                // M1 defense in depth: empty spellings are unrepresentable
+                // (compile-time rejected), so an empty token name never
+                // matches and empty spec spellings are skipped outright.
+                if (name.empty()) {
+                    return specs.size();
+                }
                 for (std::size_t i = 0; i < specs.size(); ++i) {
                     auto const& s = specs[i];
                     if (s.is_positional() || s.is_subcommand) {
@@ -1101,7 +1152,7 @@ namespace reopts {
                         return i;
                     }
                     for (std::string_view alt : s.alt_names) {
-                        if (names_equal(alt, name)) {
+                        if (!alt.empty() && names_equal(alt, name)) {
                             return i;
                         }
                     }
@@ -1112,6 +1163,9 @@ namespace reopts {
             // `[[=Negatable]]` bool. Explicit members always win because
             // the first pass runs first.
             auto match_negated = [&](std::basic_string_view<Char> name) -> std::size_t {
+                if (name.empty()) {
+                    return specs.size();
+                }
                 for (std::size_t i = 0; i < specs.size(); ++i) {
                     auto const& s = specs[i];
                     if (!s.is_subcommand && !s.negated_name.empty() &&
@@ -1443,6 +1497,11 @@ namespace reopts {
         Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+        // L1 struct blurb: at most one Help, no embedded NUL (member
+        // payloads are checked in make_spec above).
+        static_assert(
+            detail::help_annotations_valid<^^Struct>(), detail::help_msg<^^Struct>()
+        );
         // Negation synthesizes spellings (`no-<name>`), so collisions that
         // used to be merely unlikely (e.g. `no_cache` vs. negatable
         // `cache`) are now reachable: fail the build instead of routing
@@ -1591,6 +1650,19 @@ namespace reopts {
             std::span<Char const* const> rest,
             BasicLexerConfig<Char> cfg
         ) {
+            // H7: bare top-level variants get the same name-validity check
+            // as member subcommand slots — an unroutable alternative is a
+            // build error, not a silent first-match.
+            static_assert(
+                detail::variant_names_valid<Style, V>(), detail::variant_names_msg<Style, V>()
+            );
+            // M1: an empty token (explicit `""` argv element) never matches
+            // a spelling — it is InvalidSubcommand, not a dispatch.
+            if (tok.empty()) {
+                return std::expected<V, BasicParseError<Char>>(
+                    std::unexpect, ParseErrc::InvalidSubcommand, tok
+                );
+            }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
                 bool named = Style::template names_equal<Char>(
@@ -1619,12 +1691,20 @@ namespace reopts {
         );
     }
 
-    template <typename V, typename Style, typename Char>
-    std::expected<V, BasicParseError<Char>> parse_variant_alt(
-        std::basic_string_view<Char> tok,
-        std::basic_string_view<Char> rest,
-        BasicLexerConfig<Char> cfg
-    ) {
+        template <typename V, typename Style, typename Char>
+        std::expected<V, BasicParseError<Char>> parse_variant_alt(
+            std::basic_string_view<Char> tok,
+            std::basic_string_view<Char> rest,
+            BasicLexerConfig<Char> cfg
+        ) {
+            static_assert(
+                detail::variant_names_valid<Style, V>(), detail::variant_names_msg<Style, V>()
+            );
+            if (tok.empty()) {
+                return std::expected<V, BasicParseError<Char>>(
+                    std::unexpect, ParseErrc::InvalidSubcommand, tok
+                );
+            }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
                 bool named = Style::template names_equal<Char>(
