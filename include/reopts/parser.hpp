@@ -14,6 +14,7 @@
 #include <charconv>
 #include <concepts>
 #include <expected>
+#include <limits>
 #include <meta>
 #include <optional>
 #include <string>
@@ -67,8 +68,13 @@ namespace reopts {
             case ParseErrc::InvalidChoice:            phrase = "invalid choice for"; break;
             case ParseErrc::EmptyValue:               phrase = "empty value for"; break;
             case ParseErrc::TrailingArgsNotSupported: phrase = "trailing arguments not supported"; break;
-            case ParseErrc::NoKVSeparator:            phrase = "missing key/value separator"; break;
-            case ParseErrc::MissingParamPrefix:       phrase = "missing parameter prefix"; break;
+            case ParseErrc::NoKVSeparator:       phrase = "missing key/value separator"; break;
+            case ParseErrc::MissingParamPrefix:     phrase = "missing parameter prefix"; break;
+            // Conservative default for a fabricated out-of-range code. Note:
+            // adding `default` silences `-Wswitch` exhaustiveness checking,
+            // so new enumerators will not warn here — accepted tradeoff so
+            // `message()` never renders an empty phrase.
+            default:                                phrase = "error"; break;
         }
         std::basic_string<Char> out;
         out.reserve(phrase.size() + err.argv.size() + 3);
@@ -150,7 +156,7 @@ namespace reopts {
         // can name it without the include. The chrono member's format is
         // read constevally from its annotation (no signature change).
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_chrono(
+        std::optional<ParseErrc> assign_chrono(
             void* aggregate, std::basic_string_view<Char> value, bool negated
         );
 
@@ -389,7 +395,13 @@ namespace reopts {
             // every positional from its declaration order onward (strict
             // order: positionals must appear in struct order).
             bool                        repeating;
-            ParseErrc (*func)(
+            // Display label for positional members (the cli-case identifier),
+            // kept separate from `name`: `is_positional()` depends on `name`
+            // being empty, so the label must not reuse it.
+            // Borrowed in the narrow `MissingRequiredParam` error; the wide
+            // path stays empty by design (nothing to borrow from).
+            std::string_view            positional_label;
+            std::optional<ParseErrc> (*func)(
                 void* aggregate, std::basic_string_view<Char> value, bool negated
             ) = nullptr;
 
@@ -402,7 +414,7 @@ namespace reopts {
         using WParamSpec = BasicParamSpec<wchar_t>;
 
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_named(
+        std::optional<ParseErrc> assign_named(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
             using MemberType = typename[:type_of(Member):];
@@ -411,15 +423,24 @@ namespace reopts {
                 return result.error();
             }
             static_cast<Struct*>(aggregate)->[:Member:] = result.value();
-            return ParseErrc{};
+            return std::nullopt;
         }
 
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_counter(
+        std::optional<ParseErrc> assign_counter(
             void* aggregate, std::basic_string_view<Char>, bool /*negated*/
         ) {
-            ++(static_cast<Struct*>(aggregate)->[:Member:]);
-            return ParseErrc{};
+            auto& counter = static_cast<Struct*>(aggregate)->[:Member:];
+            using Counter = std::remove_cvref_t<decltype(counter)>;
+            // Saturating increment: a signed `++` past max is UB, an
+            // unsigned one wraps. Clamp at max instead; documented in
+            // `docs/api.md`. Practically unreachable via real argv (needs
+            // 2^31+ repetitions), but unit-testable at the setter level.
+            if (counter == std::numeric_limits<Counter>::max()) {
+                return std::nullopt;
+            }
+            ++counter;
+            return std::nullopt;
         }
 
         // Repeated named option (`--inc=a --inc b`): parse one element and
@@ -427,7 +448,7 @@ namespace reopts {
         // value); repeats accumulate instead of overwriting. Never required,
         // never negatable, never positional-multi (one fill like scalars).
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_append(
+        std::optional<ParseErrc> assign_append(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
             using Vec    = typename[:type_of(Member):];
@@ -437,13 +458,13 @@ namespace reopts {
                 return result.error();
             }
             static_cast<Struct*>(aggregate)->[:Member:].push_back(std::move(result.value()));
-            return ParseErrc{};
+            return std::nullopt;
         }
 
         // Defensive only: span specs never match (empty name, skipped in
         // positional fill); the `--` remainder is assigned directly.
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_span_capture(
+        std::optional<ParseErrc> assign_span_capture(
             void*, std::basic_string_view<Char>, bool /*negated*/
         ) {
             return ParseErrc::InvalidFormat;
@@ -455,18 +476,18 @@ namespace reopts {
         // decides; this one func serves both. Works for `bool` and
         // `std::optional<bool>` (engages with the decided value).
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_flag(
+        std::optional<ParseErrc> assign_flag(
             void* aggregate, std::basic_string_view<Char>, bool negated
         ) {
             static_cast<Struct*>(aggregate)->[:Member:] = !negated;
-            return ParseErrc{};
+            return std::nullopt;
         }
 
         // Bool with [[=ExplicitValue]]: bare presence means `true` (or
         // `false` when negated), an attached or spaced value parses as a
         // bool literal.
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_explicit_bool(
+        std::optional<ParseErrc> assign_explicit_bool(
             void* aggregate, std::basic_string_view<Char> value, bool negated
         ) {
             if (value.empty()) {
@@ -605,6 +626,7 @@ namespace reopts {
                 .is_span      = true,
                 .is_subcommand = false,
                 .repeating    = false,
+                .positional_label = std::string_view{},
                 .func         = &assign_span_capture<Struct, Member, Char>,
             };
         }
@@ -641,6 +663,7 @@ namespace reopts {
                     .is_span     = false,
                     .is_subcommand = false,
                     .repeating    = is_vector<MemberType>::value,
+                    .positional_label = cli_name_of<Style, Member>(),
                     .func        = select_setter<Struct, Member, Char>(),
                 };
             } else {
@@ -668,6 +691,7 @@ namespace reopts {
                     .is_span = false,
                     .is_subcommand = false,
                     .repeating = is_vector<MemberType>::value,
+                    .positional_label = std::string_view{},
                     .func = select_setter<Struct, Member, Char>(),
                 };
             }
@@ -708,6 +732,7 @@ namespace reopts {
                 .is_span      = false,
                 .is_subcommand = true,
                 .repeating    = false,
+                .positional_label = std::string_view{},
                 .func         = nullptr,
             };
         }
@@ -1135,8 +1160,8 @@ namespace reopts {
                             return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
                         }
                         if (auto errc = spec.func(aggregate, val, negated);
-                            errc != ParseErrc{}) {
-                            return BasicParseError<Char>{errc, err};
+                            errc.has_value()) {
+                            return BasicParseError<Char>{*errc, err};
                         }
                         seen[idx] = true;
                         return std::nullopt;
@@ -1153,15 +1178,16 @@ namespace reopts {
                         auto saved = it;
                         ++it;
                         if (it != lexer.end() &&
-                            it->kind == detail::BasicToken<Char>::Kind::Positional) {
+                            it->kind == detail::BasicToken<Char>::Kind::Positional &&
+                            !it.in_trailing()) {
                             val = it->value;
                         } else {
                             it = saved;
                         }
                     }
                     if (auto errc = spec.func(aggregate, val, negated);
-                        errc != ParseErrc{}) {
-                        return BasicParseError<Char>{errc, err};
+                        errc.has_value()) {
+                        return BasicParseError<Char>{*errc, err};
                     }
                     seen[idx] = true;
                     return std::nullopt;
@@ -1306,8 +1332,8 @@ namespace reopts {
                         };
                     }
                     if (auto errc = specs[idx].func(aggregate, token.value, false);
-                        errc != ParseErrc{}) {
-                        return BasicParseError<Char>{errc, token.value};
+                        errc.has_value()) {
+                        return BasicParseError<Char>{*errc, token.value};
                     }
                     // Repeating (vector) specs accumulate: never marked
                     // seen, so a positional vector keeps consuming every
@@ -1328,12 +1354,17 @@ namespace reopts {
                     // — but ParseError must borrow from argv. Fall back to
                     // the first argv element is wrong; instead borrow an
                     // empty view with the right code. (Narrow path borrows
-                    // the spec name directly.)
+                    // the spec name directly; positionals borrow
+                    // `positional_label` since `name` is empty for them.)
+                    // Wide stays empty by design (documented in api.md).
                     if constexpr (std::is_same_v<Char, char>) {
+                        std::string_view label = specs[i].name.empty()
+                            ? specs[i].positional_label
+                            : specs[i].name;
                         return BasicParseError<Char>{
                             ParseErrc::MissingRequiredParam,
                             std::basic_string_view<Char>{
-                                specs[i].name.data(), specs[i].name.size()
+                                label.data(), label.size()
                             }
                         };
                     } else {
@@ -1644,7 +1675,7 @@ namespace reopts {
         BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
     ) {
         static_assert(std::is_class_v<T>, "parse() takes a struct or a variant");
-        if (args.empty()) {
+        if (args.empty() || args.front() == nullptr) {
             return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
             );

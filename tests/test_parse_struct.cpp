@@ -261,6 +261,18 @@ namespace {
         std::wstring input;
     };
 
+    // A custom parser returning `NoArguments` must surface
+    // as an error, not as a silent success (the old `ParseErrc{}` sentinel
+    // compared equal to `NoArguments`).
+    struct BadSentinel {
+        std::string text;
+    };
+
+    struct BadSentinelArgs {
+        BadSentinel v;
+        std::string input;
+    };
+
     // Parsed with PowerShellStyle (PascalCase names, `-` longs, `:`
     // separator, `No` negation, case-insensitive matching).
     struct PowerArgs {
@@ -349,6 +361,20 @@ struct reopts::value_parser<Ulid, wchar_t> {
             buf[i] = static_cast<char>(text[i]);
         }
         return reopts::value_parser<Ulid, char>::parse(std::string_view{buf, text.size()});
+    }
+};
+
+template <>
+struct reopts::value_parser<BadSentinel, char> {
+    static std::expected<BadSentinel, reopts::ParseErrc> parse(std::string_view) {
+        return std::unexpected(reopts::ParseErrc::NoArguments);
+    }
+};
+
+template <>
+struct reopts::value_parser<BadSentinel, wchar_t> {
+    static std::expected<BadSentinel, reopts::ParseErrc> parse(std::wstring_view) {
+        return std::unexpected(reopts::ParseErrc::NoArguments);
     }
 };
 
@@ -1394,6 +1420,81 @@ int main() {
             expect(res->rest.size() == 1ul);
             expect(std::wstring_view{res->rest[0]} == L"x");
         }
+    };
+
+    "lookahead_does_not_cross_delimiter"_test = [] {
+        // `--mode -- a`: the trailing `a` must not become the value.
+        auto res = parse<TrailArgs>({"--mode", "--", "a"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        // Two trailing tokens: still an error, no duplicate consumption.
+        auto res2 = parse<TrailArgs>({"--mode", "--", "a", "b"});
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::EmptyValue);
+        // Attached value + delimiter still works, remainder intact.
+        auto ok = parse<TrailArgs>({"--mode=x", "--", "a"});
+        expect(ok.has_value());
+        expect(ok->mode == "x");
+        expect(ok->rest.size() == 1ul);
+        expect(std::string_view{ok->rest[0]} == "a");
+    };
+
+    "cmdline_lookahead_does_not_cross_delimiter"_test = [] {
+        auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode -- a"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        auto res2 = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode -- a b"});
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::EmptyValue);
+    };
+
+    "custom_parser_no_arguments_is_error"_test = [] {
+        auto res = parse<BadSentinelArgs>({"--v=x", "--input=y"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::NoArguments);
+        expect(res.error().argv == "v");
+    };
+
+    "null_prog_is_no_arguments"_test = [] {
+        char const* argv[] = {nullptr};
+        std::span<char const* const> span{argv, 1};
+        auto res = reopts::parse<ServerArgs>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::NoArguments);
+        // argc form forwards to the same guard.
+        auto res2 = reopts::parse<ServerArgs>(1, argv);
+        expect(!res2.has_value());
+        expect(res2.error().code == reopts::ParseErrc::NoArguments);
+    };
+
+    "counter_saturates_at_max"_test = [] {
+        CounterArgs a;
+        a.verbosity = std::numeric_limits<int>::max();
+        auto err =
+            reopts::detail::assign_counter<CounterArgs, ^^CounterArgs::verbosity, char>(
+                &a, std::string_view{}, false);
+        expect(!err.has_value());
+        expect(a.verbosity == std::numeric_limits<int>::max());
+        // One below max still increments.
+        a.verbosity = std::numeric_limits<int>::max() - 1;
+        auto err2 =
+            reopts::detail::assign_counter<CounterArgs, ^^CounterArgs::verbosity, char>(
+                &a, std::string_view{}, false);
+        expect(!err2.has_value());
+        expect(a.verbosity == std::numeric_limits<int>::max());
+    };
+
+    "missing_positional_names_member"_test = [] {
+        auto res = parse<CopyArgs>({"--mode=fast"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::MissingRequiredParam);
+        expect(res.error().argv == "src");
+    };
+
+    "message_default_arm"_test = [] {
+        auto err = reopts::BasicParseError<char>{
+            static_cast<reopts::ParseErrc>(99), std::string_view{}};
+        expect(reopts::message(err) == "error");
     };
 
     return 0;

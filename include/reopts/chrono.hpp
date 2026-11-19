@@ -450,7 +450,7 @@ namespace reopts {
         // wrappers (`optional<vector<...>>`) were never supported member
         // shapes for any type and fail loudly here too.
         template <typename Struct, std::meta::info Member, typename Char>
-        ParseErrc assign_chrono(
+        std::optional<ParseErrc> assign_chrono(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
             using T        = typename[:type_of(Member):];
@@ -468,7 +468,7 @@ namespace reopts {
                     return result.error();
                 }
                 static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
-                return ParseErrc{};
+                return std::nullopt;
             } else if constexpr (
                 detail::is_optional<T>::value && detail::is_duration<OptInner>::value
             ) {
@@ -480,14 +480,14 @@ namespace reopts {
                 );
                 if (value.empty()) {
                     static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
-                    return ParseErrc{};
+                    return std::nullopt;
                 }
                 auto result = parse_value<OptInner, Char>(value);
                 if (!result) {
                     return result.error();
                 }
                 static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
-                return ParseErrc{};
+                return std::nullopt;
             } else if constexpr (
                 detail::is_vector<T>::value && detail::is_duration<VecElem>::value
             ) {
@@ -504,7 +504,7 @@ namespace reopts {
                 static_cast<Struct*>(aggregate)->[:Member:].push_back(
                     std::move(result.value())
                 );
-                return ParseErrc{};
+                return std::nullopt;
             } else if constexpr (
                 detail::is_optional<T>::value && is_chrono_v<OptInner> &&
                 !detail::is_optional<OptInner>::value &&
@@ -512,14 +512,14 @@ namespace reopts {
             ) {
                 if (value.empty()) {
                     static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
-                    return ParseErrc{};
+                    return std::nullopt;
                 }
                 auto result = parse_member_chrono<Member, OptInner, Char>(value);
                 if (!result) {
                     return result.error();
                 }
                 static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
-                return ParseErrc{};
+                return std::nullopt;
             } else if constexpr (
                 detail::is_vector<T>::value && is_chrono_v<VecElem> &&
                 !detail::is_optional<VecElem>::value &&
@@ -532,14 +532,14 @@ namespace reopts {
                 static_cast<Struct*>(aggregate)->[:Member:].push_back(
                     std::move(result.value())
                 );
-                return ParseErrc{};
+                return std::nullopt;
             } else if constexpr (is_chrono_v<T>) {
                 auto result = parse_member_chrono<Member, T, Char>(value);
                 if (!result) {
                     return result.error();
                 }
                 static_cast<Struct*>(aggregate)->[:Member:] = std::move(result.value());
-                return ParseErrc{};
+                return std::nullopt;
             } else {
                 static_assert(
                     !sizeof(T),

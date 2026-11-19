@@ -34,7 +34,9 @@ std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
 
 `T` is a struct, or a bare `std::variant<...>` (optionally `optional`)
 dispatching on the first token with no globals. `parse()` owns prog
-handling — empty input is `NoArguments`, never a parse of nothing.
+handling — empty input is `NoArguments`, never a parse of nothing. All
+`args` elements must be non-null (`argv[0]`-style contract; a null prog
+reports `NoArguments`).
 
 ```cpp
 template <typename T, typename Char>
@@ -76,7 +78,7 @@ are required; `optional`, `vector`, `bool`, and counters are not.
 | C++ member type | CLI kind | example | required? |
 |---|---|---|---|
 | `bool`, `optional<bool>` | presence flag | `--verbose` | no (`false` / `nullopt`) |
-| integral + `[[=Count]]` | counting flag | `--verbose --verbose`, `-vvv` | no (`0`) |
+| integral + `[[=Count]]` | counting flag (saturating at `numeric_limits::max()`, never overflows) | `--verbose --verbose`, `-vvv` | no (`0`) |
 | arithmetic (`int`, `double`, …) | `--port 8080`, `--port=8080` (spaced via lookahead) | `--port 8080` | **yes** |
 | `std::string_view` (+ wide variants) | zero-copy borrow | `--host localhost` | **yes** |
 | `std::string`, `std::filesystem::path` | owning copy | `--name "John Doe"` | **yes** |
@@ -121,8 +123,9 @@ and `parse_value` is style-agnostic by design.
 - **Negated:** `--no-sync` (never takes a value; `--no-sync=x` is
   `InvalidFormat`).
 - **Spaced values:** `--name alice` consumes the next token only if it is
-  positional, and classifies it exactly once (advance-and-restore, no
-  double lex).
+  positional **and not past `--`** (`--` always wins as a delimiter:
+  `--name -- alice` is `EmptyValue` for `--name`, `alice` stays trailing).
+  Classified exactly once (advance-and-restore, no double lex).
 - **Positionals** fill in strict struct order; a missing required one is
   `MissingRequiredParam`. A repeating positional vector consumes every
   positional from its order onward; nothing fillable may follow it
@@ -165,7 +168,7 @@ enum class ParseErrc {
 template <typename Char>
 struct BasicParseError {
     ParseErrc                    code;
-    std::basic_string_view<Char> argv;  // offending element (narrow missing-required: spec name)
+    std::basic_string_view<Char> argv;  // offending element (narrow missing-required: spec name, or positional label for positionals)
 };
 using ParseError  = BasicParseError<char>;
 using WParseError = BasicParseError<wchar_t>;
@@ -183,7 +186,7 @@ std::basic_string<Char> message(BasicParseError<Char> const& err);
 `message()` is the only error-path API that allocates (cold path, like
 `help_message`). The phrase names the code; the offending text is quoted
 when present (wide `MissingRequiredParam` has no text to borrow, so the
-phrase stands alone).
+phrase stands alone). A fabricated out-of-range code renders `"error"`.
 
 ## Styles
 
@@ -305,7 +308,9 @@ Rules:
 
 - **Signature is fixed**: `static std::expected<T, ParseErrc>
   parse(std::basic_string_view<Char>)`. Return `InvalidFormat` for a bad
-  value; that is what the member spelling gets attributed with.
+  value; that is what the member spelling gets attributed with. Any
+  `ParseErrc` (including `NoArguments`) surfaces as an error — no enumerator
+  is treated as success.
 - **It runs first**: a specialization wins over every built-in rule
   (including `from_chars` / `string_view`-constructibility), so even a
   type the library could parse on its own goes through your function.
