@@ -58,7 +58,7 @@ use site. `annotations.hpp:9-68`.
 
 | annotation | spelling | effect |
 |---|---|---|
-| `Short` | `[[=reopts::Short{'v'}]]` | `-v` (or `-v<value>` / `-v=<value>`). ASCII alnum only; needs a short-capable style |
+| `Short` | `[[=reopts::Short{'v'}]]` | `-v` (or `-v<value>` / `-v=<value>`). ASCII letters only (digits never match standalone `-5`, which lexes as a number); needs a short-capable style |
 | `Alternate` | `[[=reopts::Alternate{"verbose"}]]` | extra `--verbose` spelling (long-only, even 1-char) |
 | `Pos` | `[[=reopts::Pos]]` | positional: filled in struct order, not by name |
 | `Count` | `[[=reopts::Count]]` | counter on an integral: each presence increments (`-vvv` with `Short`) |
@@ -98,7 +98,21 @@ required-ness, and all three work through `optional`/`vector` wrappers
 `bool` positionals parse the literal (`true`/`false`), they are never
 flags. A `Format` on a duration member is a **build error** (durations
 never go through `from_stream` on this toolchain — the annotation would
-be silently dead).
+be silently dead). A leading `+` on arithmetic values is normalized away
+(`--count +42` parses as 42); `-5` and `+42` lex as positionals (numbers
+first), so they can be claimed as spaced values but never match a short.
+
+### Raw command lines (Windows)
+
+`parse(cmdline)` splits `GetCommandLineW()`-style input with
+`CommandLineToArgvW`-equivalent dequoting: backslash runs follow the
+`2n`/`2n+1` rules, `"` toggles quoting or yields a literal quote,
+mid-token quotes are removed (`--opt="a b"` arrives as `--opt=a b`,
+`a"b c"d` as `ab cd`), and an unterminated quote is treated as closed
+at the end. Tokens without quotes or backslashes borrow the cmdline
+directly; others dequote into a per-token stack buffer capped at 1024
+chars — an overlong quoted token is `InvalidFormat`, never silent
+truncation. A quoted `"--"` still delimits, matching argv.
 
 ## Matching and grammar
 

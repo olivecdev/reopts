@@ -1497,5 +1497,27 @@ int main() {
         expect(reopts::message(err) == "error");
     };
 
+    "leading_plus_counts_are_accepted"_test = [] {
+        auto res = parse<ServerArgs>({"--input-path=a", "--count", "+42"});
+        expect(res.has_value());
+        expect(res->count == 42);
+        auto res2 = parse<ServerArgs>({"--input-path=a", "--count=+42"});
+        expect(res2.has_value());
+        expect(res2->count == 42);
+    };
+
+    "cmdline_quoted_value_with_spaces"_test = [] {
+        auto res = reopts::detail::parse_cmdline<ServerArgs>(
+            std::string_view{"--input-path=\"my data.csv\" --count=7"});
+        expect(res.has_value());
+        expect(res->input_path == "my data.csv");
+        expect(res->count == 7);
+        auto res2 = reopts::detail::parse_cmdline<ServerArgs>(
+            std::string_view{"--input-path=\"a b\" --count=\"+42\""});
+        expect(res2.has_value());
+        expect(res2->input_path == "a b");
+        expect(res2->count == 42);
+    };
+
     return 0;
 }

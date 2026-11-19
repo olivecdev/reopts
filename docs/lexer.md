@@ -30,7 +30,7 @@ distinguishes `--flag` from `--flag=` by it.
 |---|---|---|
 | `BasicLexer<Char>` (`lexer.hpp:233`) | `span<Char const* const>` argv | one token per element, zero-copy |
 | `BasicCmdlineLexer<Char>` | raw `string_view` cmdline | splits (Windows quoting rules) and lexes in one pass |
-| `BasicWinArgvView<Char>` (`lexer.hpp:336`) | raw `string_view` cmdline | argv-shaped **view** over the cmdline (no vector): `parse()` walks it for prog stripping, `parse_cmdline` re-lexes the remainder |
+| `BasicWinArgvView<Char>` (`lexer.hpp`) | raw `string_view` cmdline | argv-shaped **view** over the cmdline (no vector) with `CommandLineToArgvW`-equivalent dequoting (`2n`/`2n+1` backslashes, quote toggling, `""` as literal quote, mid-token merge, unterminated treated as closed); plain tokens borrow the cmdline, quoted ones use a per-token 1024-char stack buffer (`overflow()` on excess) |
 
 Both lexers expose the same iterator protocol the parser relies on:
 `begin()/end()`, `operator*`/`->` (a `const BasicToken&`), prefix `++`
@@ -93,8 +93,12 @@ gives no lengths, one scan per token is inherent and minimal.
 
 ## Zero-copy rules
 
-- Never allocate: views into `argv` / the cmdline buffer only. The one
-  documented exception is help rendering (`help.hpp`), not lexing.
+- Never allocate: views into `argv` / the cmdline buffer only, except
+  dequoted cmdline tokens, which use a per-iterator 1024-char stack buffer
+  (plain tokens without quotes or backslashes still borrow the cmdline;
+  overlong quoted tokens are explicit `InvalidFormat` errors, never
+  truncation). The one documented heap exception is help rendering
+  (`help.hpp`), not lexing.
 - Never re-lex on the happy path: `advance()` classifies each element
   once. The parser's lookahead advances and restores rather than peeking
   (a former double-lex was measured at ~5ns/token and removed).

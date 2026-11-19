@@ -17,6 +17,7 @@
 #include <limits>
 #include <meta>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -259,10 +260,18 @@ namespace reopts {
                 return std::unexpected(ParseErrc::InvalidFormat);
             }
         } else if constexpr (detail::parseable_from_chars<T>) {
+            // Leading `+` is normalized away: `is_number_str` classifies
+            // `+42` as a positional so it can be claimed as a value, but
+            // integer `from_chars` rejects `+`. Stripping one `+` here makes
+            // `--count +42` parse as 42 (floats accept it either way).
+            std::basic_string_view<Char> text = str;
+            if (!text.empty() && text[0] == static_cast<Char>('+')) {
+                text = text.substr(1);
+            }
             if constexpr (std::is_same_v<Char, char>) {
                 T value{};
-                auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
-                if (ec == std::errc{} && ptr == str.data() + str.size()) {
+                auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+                if (ec == std::errc{} && ptr == text.data() + text.size()) {
                     return value;
                 } else {
                     return std::unexpected(ParseErrc::InvalidFormat);
@@ -271,7 +280,7 @@ namespace reopts {
                 // Wide arithmetic: ASCII-only stack transcode, then from_chars.
                 char        buf[64] = {};
                 std::size_t n       = 0;
-                if (!detail::narrow_copy(str, buf, n)) {
+                if (!detail::narrow_copy(text, buf, n)) {
                     return std::unexpected(ParseErrc::InvalidFormat);
                 }
                 T value{};
@@ -576,9 +585,10 @@ namespace reopts {
             }
         }
 
-        // Short chars must survive the lexer round-trip: ASCII alnum keeps
-        // them clear of prefixes, separators, and the `-`/`--` machinery
-        // (all non-alnum by construction).
+        // Short chars must survive the lexer round-trip as letters: a
+        // standalone `-5` lexes as a positional number (numbers first), so
+        // digit shorts only half-work (clusters/`=` only) and are rejected
+        // here; use a long option for numeric flags.
         template <std::meta::info Member>
         consteval bool short_chars_valid() {
             static constexpr auto found =
@@ -586,9 +596,8 @@ namespace reopts {
             bool ok = true;
             template for (constexpr auto a : found) {
                 char c         = std::meta::extract<Short>(a).name;
-                bool alnum     = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
-                             (c >= 'a' && c <= 'z');
-                ok             = ok && alnum;
+                bool alpha     = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+                ok             = ok && alpha;
             }
             return ok;
         }
@@ -791,7 +800,7 @@ namespace reopts {
             );
             static_assert(
                 !has_short_names(Member) || short_chars_valid<Member>(),
-                "Short option chars must be ASCII alphanumeric"
+                "Short option chars must be ASCII letters (digits never match standalone; use a long option)"
             );
             // Span capture is structural (which member, which width), not a
             // value annotation: route to the span arm before the
@@ -1129,6 +1138,34 @@ namespace reopts {
             };
             for (auto it = lexer.begin(); it != lexer.end(); ++it) {
                 detail::BasicToken<Char> token = *it;
+                // Cmdline tokens may alias the iterator's dequote buffer,
+                // which the spaced-value lookahead below reuses. Stabilize
+                // the short name/value here so the loop body (and `err`
+                // attribution after a consuming lookahead) never observes
+                // clobbered views. Fast-path tokens borrowing the cmdline
+                // can exceed the cap; those views are already stable and
+                // are kept as-is (overflow errors likewise borrow raw).
+                std::array<Char, detail::kWinTokenMax> tok_buf{};
+                if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                    if (!(token.kind == detail::BasicToken<Char>::Kind::Error &&
+                          token.has_value) &&
+                        token.name.size() + token.value.size() <= tok_buf.size()) {
+                        std::size_t n = 0;
+                        auto        copy_into =
+                            [&](std::basic_string_view<Char> v) {
+                                std::size_t off = n;
+                                for (Char c : v) {
+                                    tok_buf[n++] = c;
+                                }
+                                return std::basic_string_view<Char>{
+                                    tok_buf.data() + off, v.size()};
+                            };
+                        auto name_copy  = copy_into(token.name);
+                        auto value_copy = copy_into(token.value);
+                        token.name      = name_copy;
+                        token.value     = value_copy;
+                    }
+                }
                 // Shared delivery for long and short named matches: negated
                 // `=value` rejection, presence-vs-value dispatch,
                 // spaced-value lookahead, func call, seen marking. Single
@@ -1143,6 +1180,9 @@ namespace reopts {
                                     bool has_val,
                                     std::basic_string_view<Char> err)
                     -> std::optional<BasicParseError<Char>> {
+                    // Lookahead value staging for the cmdline path (see
+                    // below): survives adopting the probe iterator.
+                    std::array<Char, detail::kWinTokenMax> val_buf{};
                     // The negated form never takes a value (`--no-sync=x`
                     // is not double negation, it is an error).
                     if (negated && has_val) {
@@ -1168,21 +1208,35 @@ namespace reopts {
                     }
                     // Negated value-taking bools (`[[=Explicit]] [[=No]]`)
                     // behave like bare presence: no lookahead theft.
-                    // Advance-and-validate (not peek-then-advance): the
-                    // value token is classified exactly once; on miss the
-                    // iterator is restored and `val` keeps the
-                    // attached-or-empty spelling for the error below.
-                    // Iterator copy is a few words; classification is the
-                    // expensive part.
+                    // Probe-and-adopt (not advance-and-restore): the probe
+                    // has its own dequote buffer, so the current token's
+                    // (stabilized) views are never clobbered; on a miss
+                    // `it` is untouched. `val` is copied into this frame
+                    // so adopting the probe afterwards cannot move it.
                     if (!has_val && !negated) {
-                        auto saved = it;
-                        ++it;
-                        if (it != lexer.end() &&
-                            it->kind == detail::BasicToken<Char>::Kind::Positional &&
-                            !it.in_trailing()) {
-                            val = it->value;
-                        } else {
-                            it = saved;
+                        auto probe = it;
+                        ++probe;
+                        if (probe != lexer.end() &&
+                            probe->kind == detail::BasicToken<Char>::Kind::Positional &&
+                            !probe.in_trailing()) {
+                            if constexpr (std::is_same_v<
+                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                                std::basic_string_view<Char> pv = probe->value;
+                                if (pv.size() <= val_buf.size()) {
+                                    for (std::size_t i = 0; i < pv.size(); ++i) {
+                                        val_buf[i] = pv[i];
+                                    }
+                                    val = std::basic_string_view<Char>{
+                                        val_buf.data(), pv.size()};
+                                } else {
+                                    // Overlong fast-path view: already stable,
+                                    // borrows the cmdline directly.
+                                    val = pv;
+                                }
+                            } else {
+                                val = probe->value;
+                            }
+                            it = std::move(probe);
                         }
                     }
                     if (auto errc = spec.func(aggregate, val, negated);
@@ -1343,6 +1397,12 @@ namespace reopts {
                         seen[idx] = true;
                     }
                     continue;
+                }
+                // Dequote-overflow errors from the cmdline lexer carry
+                // `has_value` as a marker (plain lexer errors never do):
+                // report `InvalidFormat`, not `InvalidParam`.
+                if (token.kind == detail::BasicToken<Char>::Kind::Error && token.has_value) {
+                    return BasicParseError<Char>{ParseErrc::InvalidFormat, token.name};
                 }
                 return BasicParseError<Char>{ParseErrc::InvalidParam, token.name};
             }
@@ -1646,6 +1706,11 @@ namespace reopts {
         // ahead of us, unlike member dispatch): step past it so the
         // remainder starts at the subcommand's first arg. Safe at the end
         // (yields empty, which `require_args=false` accepts).
+        if (it.overflow()) {
+            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::InvalidFormat, it.raw()
+            );
+        }
         std::basic_string_view<Char> tok = *it;
         ++it;
         auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), cfg);
@@ -1727,6 +1792,11 @@ namespace reopts {
         if (it == std::default_sentinel) {
             return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
+            );
+        }
+        if (it.overflow()) {
+            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::InvalidFormat, it.raw()
             );
         }
         std::basic_string_view<Char> prog = *it;

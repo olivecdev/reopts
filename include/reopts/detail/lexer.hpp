@@ -6,6 +6,8 @@
 
 #include "reopts/style.hpp"
 
+#include <array>
+#include <cstddef>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -13,6 +15,83 @@
 #include <string_view>
 
 namespace reopts::detail {
+
+    /// Max dequoted cmdline token held on the stack. Tokens needing
+    /// quote/backslash processing longer than this are explicit errors
+    /// (no silent truncation); plain tokens without quotes or backslashes
+    /// never touch the buffer and stay unbounded views into the cmdline.
+    constexpr inline std::size_t kWinTokenMax = 1024;
+
+    /// CRT/`CommandLineToArgvW` dequoting of one raw splitter token into
+    /// `buf`. Implements backslash runs (`2n`/`2n+1`), quote toggling,
+    /// mid-token quote removal, and `""` inside quotes as a literal `"`.
+    /// Unterminated quotes are treated as closed at the end. Returns false
+    /// when the dequoted output would exceed `Cap` (overflow, no partial
+    /// write); the caller surfaces an explicit error. `constexpr`, no
+    /// allocation, `Char`-generic.
+    template <typename Char, std::size_t Cap>
+    static constexpr bool try_dequote_win_token(
+        std::basic_string_view<Char> raw, std::array<Char, Cap>& buf, std::size_t& out_len
+    ) {
+        std::size_t out       = 0;
+        std::size_t i         = 0;
+        std::size_t n         = raw.size();
+        bool        in_quotes = false;
+        auto const  quote     = static_cast<Char>('"');
+        auto const  slash     = static_cast<Char>('\\');
+        while (i < n) {
+            if (raw[i] == slash) {
+                std::size_t j = i;
+                while (j < n && raw[j] == slash) {
+                    ++j;
+                }
+                std::size_t num = j - i;
+                if (j < n && raw[j] == quote) {
+                    std::size_t half = num / 2;
+                    if (out + half + ((num % 2 == 1) ? 1 : 0) > Cap) {
+                        return false;
+                    }
+                    for (std::size_t k = 0; k < half; ++k) {
+                        buf[out++] = slash;
+                    }
+                    if (num % 2 == 1) {
+                        buf[out++] = quote;
+                        i          = j + 1;
+                    } else {
+                        i = j;
+                    }
+                    continue;
+                }
+                if (out + num > Cap) {
+                    return false;
+                }
+                for (std::size_t k = 0; k < num; ++k) {
+                    buf[out++] = slash;
+                }
+                i = j;
+                continue;
+            }
+            if (raw[i] == quote) {
+                if (in_quotes && i + 1 < n && raw[i + 1] == quote) {
+                    if (out + 1 > Cap) {
+                        return false;
+                    }
+                    buf[out++]  = quote;
+                    i          += 2;
+                    continue;
+                }
+                in_quotes = !in_quotes;
+                ++i;
+                continue;
+            }
+            if (out + 1 > Cap) {
+                return false;
+            }
+            buf[out++] = raw[i++];
+        }
+        out_len = out;
+        return true;
+    }
 
     /// Char-agnostic strict number check (whole view must parse; `42abc` is
     /// not a number). Replaces `from_chars` so `wchar_t` works and the lexer
@@ -326,12 +405,15 @@ namespace reopts::detail {
 
     // --- Windows/raw-cmdline support (zero-alloc) ---------------------------
 
-    /// Lazy splitter for raw command lines (`GetCommandLineW()` style).
-    /// Yields one `basic_string_view` per argument using MSVC-ish rules:
-    /// spaces/tabs delimit unless double-quoted; a `"` toggles quoting only
-    /// when preceded by an even number of backslashes. Outer grouping quotes
-    /// are stripped as a subview (no copy); embedded escaped quotes
-    /// (`a\"b`) are kept verbatim — documented limitation, avoids allocation.
+    /// Lazy splitter for raw command lines (`GetCommandLineW()` style)
+    /// with `CommandLineToArgvW`-equivalent dequoting: backslash runs follow
+    /// the `2n`/`2n+1` rules, `"` toggles quoting (even backslashes) or
+    /// yields a literal quote (odd), `""` inside quotes is a literal `"`,
+    /// mid-token quotes are removed (`a"b c"d` -> `ab cd`), and an
+    /// unterminated quote is treated as closed at the end. Tokens without
+    /// quotes or backslashes borrow the cmdline directly (zero-copy fast
+    /// path); others dequote into a stack buffer capped at `kWinTokenMax`
+    /// (`overflow()` then reports the overlong token instead of truncating).
     template <typename Char>
     class BasicWinArgvView : public std::ranges::view_interface<BasicWinArgvView<Char>> {
       public:
@@ -343,7 +425,18 @@ namespace reopts::detail {
             using difference_type = std::ptrdiff_t;
 
             constexpr iterator() = default;
-            constexpr value_type operator*() const { return current_; }
+            // Dequoted token: either a subview of the cmdline (fast path)
+            // or of this iterator's own buffer. Computed on the fly so
+            // copies stay valid (the buffer travels with the iterator).
+            constexpr value_type operator*() const {
+                if (at_end_) {
+                    return {};
+                }
+                if (uses_buf_) {
+                    return std::basic_string_view<Char>{buf_.data(), len_};
+                }
+                return raw_;
+            }
             constexpr iterator&  operator++() {
                 next();
                 return *this;
@@ -360,10 +453,19 @@ namespace reopts::detail {
             // the parser re-lexes this as the subcommand's own cmdline.
             // Starts at the current token's raw start (the view lexes one
             // token ahead: `pos_` already sits past the current token), so
-            // nothing is lost. Safe at the end (yields empty).
+            // nothing is lost. Safe at the end (yields empty). Always raw
+            // (still quoted): the recursive parse dequotes it again.
             constexpr std::basic_string_view<Char> remaining() const noexcept {
                 return cmd_.substr(start_);
             }
+            // Raw (still quoted) token backing `operator*`. Lets the cmdline
+            // lexer dequote into its own buffer instead of aliasing ours.
+            constexpr std::basic_string_view<Char> raw() const noexcept { return raw_; }
+            // True when the current token needed dequoting but exceeded
+            // `kWinTokenMax`. `operator*` then yields the raw token; the
+            // cmdline lexer turns this into an error token and prog
+            // handling reports `InvalidFormat`.
+            constexpr bool overflow() const noexcept { return overflow_; }
 
           private:
             friend class BasicWinArgvView;
@@ -378,6 +480,15 @@ namespace reopts::detail {
                 return c == static_cast<Char>(' ') || c == static_cast<Char>('\t');
             }
 
+            static constexpr bool needs_dequote(std::basic_string_view<Char> raw) {
+                for (Char c : raw) {
+                    if (c == static_cast<Char>('"') || c == static_cast<Char>('\\')) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             constexpr void next() {
                 auto n = cmd_.size();
                 while (pos_ < n && is_delim(cmd_[pos_])) {
@@ -387,8 +498,10 @@ namespace reopts::detail {
                 // anchor `remaining()` re-lexes from.
                 start_ = pos_;
                 if (pos_ >= n) {
-                    at_end_ = true;
-                    current_ = {};
+                    at_end_   = true;
+                    raw_      = {};
+                    uses_buf_ = false;
+                    overflow_ = false;
                     return;
                 }
                 std::size_t start     = pos_;
@@ -397,23 +510,8 @@ namespace reopts::detail {
                     Char c = cmd_[pos_];
                     if (c == static_cast<Char>('"')) {
                         std::size_t bs = 0;
-                        std::size_t q  = pos_;
-                        while (q > start && cmd_[q - 1] == static_cast<Char>('\\')) {
-                            // Count contiguous backslashes immediately before the quote.
-                            // Walk left from pos_; break at first non-backslash.
-                            --q;
-                            ++bs;
-                            if (q == start) {
-                                break;
-                            }
-                            // Re-check loop condition via cmd_[q-1]; handled above.
-                            if (cmd_[q - 1] != static_cast<Char>('\\')) {
-                                break;
-                            }
-                        }
-                        // Simpler correct count: rescan run directly.
-                        bs = 0;
-                        while (pos_ > start + bs && cmd_[pos_ - 1 - bs] == static_cast<Char>('\\')) {
+                        while (pos_ > start + bs &&
+                               cmd_[pos_ - 1 - bs] == static_cast<Char>('\\')) {
                             ++bs;
                         }
                         if (bs % 2 == 0) {
@@ -427,21 +525,35 @@ namespace reopts::detail {
                     }
                     ++pos_;
                 }
-                std::basic_string_view<Char> raw = cmd_.substr(start, pos_ - start);
-                // Strip one pair of outer grouping quotes (common `"a b"` case).
-                if (raw.size() >= 2 && raw.front() == static_cast<Char>('"') &&
-                    raw.back() == static_cast<Char>('"')) {
-                    raw = raw.substr(1, raw.size() - 2);
+                raw_ = cmd_.substr(start, pos_ - start);
+                if (!needs_dequote(raw_)) {
+                    uses_buf_ = false;
+                    overflow_ = false;
+                    len_      = 0;
+                    return;
                 }
-                current_ = raw;
+                std::size_t len = 0;
+                if (!try_dequote_win_token<Char, kWinTokenMax>(raw_, buf_, len)) {
+                    uses_buf_ = false;
+                    overflow_ = true;
+                    len_      = 0;
+                    return;
+                }
+                len_      = len;
+                uses_buf_ = true;
+                overflow_ = false;
             }
 
             std::basic_string_view<Char> cmd_;
             std::size_t                  pos_     = 0;
-            // Raw start of `current_` (pre quote-strip): the anchor
-            // `remaining()` re-lexes from. Always within the string.
+            // Raw token (still quoted): the anchor `remaining()` re-lexes
+            // from `start_`. Always within the string.
             std::size_t                  start_   = 0;
-            value_type                   current_ = {};
+            std::basic_string_view<Char> raw_     = {};
+            std::array<Char, kWinTokenMax> buf_   = {};
+            std::size_t                  len_     = 0;
+            bool                         uses_buf_ = false;
+            bool                         overflow_ = false;
             bool                         at_end_  = false;
         };
 
@@ -457,7 +569,10 @@ namespace reopts::detail {
 
     /// Lexer directly over a raw command-line string (no argv array, no
     /// vector). Splits via `BasicWinArgvView` then reuses `classify_token`,
-    /// so all token rules stay shared with the argv lexer.
+    /// so all token rules stay shared with the argv lexer. Dequotes each
+    /// raw token into this iterator's own stack buffer (never aliasing the
+    /// splitter's buffer); overlong quoted tokens become `Error` tokens
+    /// instead of silent misparses.
     template <typename Char>
     class BasicCmdlineLexer {
       public:
@@ -475,6 +590,30 @@ namespace reopts::detail {
                 advance();
                 return *this;
             }
+            // Copy/assign rebase token views onto the new buffer: a plain
+            // memberwise copy would leave `name`/`value` aliasing the
+            // source's buffer.
+            constexpr iterator(iterator const& other) :
+                cur_(other.cur_), cfg_(other.cfg_), buf_(other.buf_), len_(other.len_),
+                uses_buf_(other.uses_buf_), at_end_(other.at_end_),
+                only_trailing_(other.only_trailing_) {
+                rebase_from(other);
+            }
+            constexpr iterator& operator=(iterator const& other) {
+                if (this != &other) {
+                    cur_          = other.cur_;
+                    cfg_          = other.cfg_;
+                    buf_          = other.buf_;
+                    len_          = other.len_;
+                    uses_buf_     = other.uses_buf_;
+                    at_end_       = other.at_end_;
+                    only_trailing_ = other.only_trailing_;
+                    rebase_from(other);
+                }
+                return *this;
+            }
+            constexpr iterator(iterator&&) = default;
+            constexpr iterator& operator=(iterator&&) = default;
             constexpr iterator operator++(int) {
                 auto tmp = *this;
                 ++(*this);
@@ -503,34 +642,140 @@ namespace reopts::detail {
                 }
             }
 
+            static constexpr std::basic_string_view<Char> rebase_view(
+                std::basic_string_view<Char> v,
+                Char const* old_base,
+                std::size_t old_len,
+                Char const* new_base
+            ) {
+                if (v.empty()) {
+                    return v;
+                }
+                if (v.data() >= old_base && v.data() + v.size() <= old_base + old_len) {
+                    return std::basic_string_view<Char>{
+                        new_base + static_cast<std::size_t>(v.data() - old_base), v.size()};
+                }
+                return v;
+            }
+
+            constexpr void rebase_from(iterator const& other) {
+                if (!uses_buf_ || len_ == 0) {
+                    current_ = other.current_;
+                    return;
+                }
+                Char const* old_base = other.buf_.data();
+                Char const* new_base = buf_.data();
+                current_.kind       = other.current_.kind;
+                current_.name       = rebase_view(other.current_.name, old_base, len_, new_base);
+                current_.value      = rebase_view(other.current_.value, old_base, len_, new_base);
+                current_.has_value  = other.current_.has_value;
+            }
+
+            static constexpr bool needs_dequote(std::basic_string_view<Char> raw) {
+                for (Char c : raw) {
+                    if (c == static_cast<Char>('"') || c == static_cast<Char>('\\')) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // Dequotes `raw` into this iterator's buffer, returning the part
+            // to classify. Sets `overflowed=true` when dequoting needs the
+            // buffer but exceeds `kWinTokenMax` (caller emits `Error`).
+            constexpr std::basic_string_view<Char> dequoted(
+                std::basic_string_view<Char> raw, bool& overflowed
+            ) {
+                overflowed = false;
+                if (!needs_dequote(raw)) {
+                    uses_buf_ = false;
+                    len_      = 0;
+                    return raw;
+                }
+                std::size_t len = 0;
+                if (!try_dequote_win_token<Char, kWinTokenMax>(raw, buf_, len)) {
+                    uses_buf_ = false;
+                    len_      = 0;
+                    overflowed = true;
+                    return raw;
+                }
+                uses_buf_ = true;
+                len_      = len;
+                return std::basic_string_view<Char>{buf_.data(), len_};
+            }
+
             constexpr void advance() {
                 if (cur_ == std::default_sentinel) {
                     at_end_ = true;
                     return;
                 }
+                // Overlong quoted tokens never truncate: surface an error
+                // token (the parser reports `InvalidFormat` for it).
+                if (cur_.overflow()) {
+                    current_ = BasicToken<Char>{
+                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                    ++cur_;
+                    return;
+                }
                 // Trailing-delimiter handling mirrors BasicLexer: swallow the
-                // delimiter element itself, rest is positional.
+                // delimiter element itself, rest is positional. The delimiter
+                // comparison uses the dequoted view (a quoted `"--"` is still
+                // the delimiter, matching argv semantics).
                 if (cfg_.allow_trailing_args()) {
-                    if (!only_trailing_ && *cur_ == cfg_.trailing_delimiter) {
+                    bool        overflowed = false;
+                    auto        part       = dequoted(cur_.raw(), overflowed);
+                    if (overflowed) {
+                        current_ = BasicToken<Char>{
+                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                        ++cur_;
+                        return;
+                    }
+                    if (!only_trailing_ && part == cfg_.trailing_delimiter) {
                         only_trailing_ = true;
                         ++cur_;
                         if (cur_ == std::default_sentinel) {
                             at_end_ = true;
                             return;
                         }
+                        if (cur_.overflow()) {
+                            current_ = BasicToken<Char>{
+                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                            ++cur_;
+                            return;
+                        }
                     }
                     if (only_trailing_) {
-                        current_ = BasicToken<Char>::positional(*cur_);
+                        overflowed = false;
+                        part       = dequoted(cur_.raw(), overflowed);
+                        if (overflowed) {
+                            current_ = BasicToken<Char>{
+                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                        } else {
+                            current_ = BasicToken<Char>::positional(part);
+                        }
                         ++cur_;
                         return;
                     }
+                    current_ = classify_token(part, cfg_);
+                    ++cur_;
+                    return;
                 }
-                current_ = classify_token(*cur_, cfg_);
+                bool overflowed = false;
+                auto part       = dequoted(cur_.raw(), overflowed);
+                if (overflowed) {
+                    current_ = BasicToken<Char>{
+                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                } else {
+                    current_ = classify_token(part, cfg_);
+                }
                 ++cur_;
             }
 
             typename BasicWinArgvView<Char>::iterator cur_;
             BasicLexerConfig<Char>                            cfg_;
+            std::array<Char, kWinTokenMax>                    buf_ = {};
+            std::size_t                                       len_ = 0;
+            bool                                              uses_buf_ = false;
             value_type                                        current_{BasicToken<Char>::Kind::Error, {}, {}};
             bool                                              at_end_       = false;
             bool                                              only_trailing_ = false;

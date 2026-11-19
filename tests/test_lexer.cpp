@@ -1144,5 +1144,111 @@ int main() {
         expect(std::ranges::distance(lexer) == 2);
     };
 
+    "cmdline_dequote"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
+        // Attached value with spaces: quotes removed, space kept.
+        expect(split("--opt=\"a b\"") == std::vector<std::string>{"--opt=a b"});
+        // Mid-token quotes merge: no delimiter inside quotes.
+        expect(split("a\"b c\"d") == std::vector<std::string>{"ab cd"});
+        // Escaped quote: odd backslashes yield a literal quote.
+        expect(split("a\\\"b") == std::vector<std::string>{"a\"b"});
+        // Empty quoted arg is one empty token, not zero tokens.
+        {
+            std::vector<std::string> parts;
+            for (auto p : BasicWinArgvView<char>{"\"\""}) {
+                parts.emplace_back(p);
+            }
+            expect(parts.size() == 1ul);
+            expect(parts[0].empty());
+        }
+        // Unterminated quote is treated as closed at the end.
+        expect(split("\"abc") == std::vector<std::string>{"abc"});
+        expect(split("--opt=\"abc") == std::vector<std::string>{"--opt=abc"});
+        // Doubled quotes inside quotes are a literal quote.
+        expect(split("\"a\"\"b\"") == std::vector<std::string>{"a\"b"});
+        // Backslash runs: 2n collapse, 2n+1 escapes the quote.
+        expect(split("a\\\\b") == std::vector<std::string>{"a\\\\b"});
+        // Classification sees the dequoted text.
+        {
+            BasicCmdlineLexer<char> lexer{
+                std::string_view{"--opt=\"a b\""}, GnuStyle::lexer_config<char>()};
+            auto                    it = lexer.begin();
+            expect(it != std::default_sentinel);
+            expect(it->kind == K::NamedParam);
+            expect(it->name == std::string_view{"opt"});
+            expect(it->value == std::string_view{"a b"});
+            expect(it->has_value);
+        }
+        {
+            BasicCmdlineLexer<char> lexer{
+                std::string_view{"a\"b c\"d"}, GnuStyle::lexer_config<char>()};
+            auto                    it = lexer.begin();
+            expect(it != std::default_sentinel);
+            expect(it->kind == K::Positional);
+            expect(it->value == std::string_view{"ab cd"});
+        }
+        // Quoted trailing delimiter still delimits (argv parity).
+        {
+            BasicCmdlineLexer<char> lexer{
+                std::string_view{"-- \"--\" a"}, GnuStyle::lexer_config<char>()};
+            auto                    it = lexer.begin();
+            expect(it != std::default_sentinel);
+            expect(it->kind == K::Positional);
+            expect(it->value == std::string_view{"--"});
+            ++it;
+            expect(it != std::default_sentinel);
+            expect(it->kind == K::Positional);
+            expect(it->value == std::string_view{"a"});
+        }
+        // Iterator copies keep dequoted views valid (parser lookahead).
+        {
+            BasicCmdlineLexer<char> lexer{
+                std::string_view{"--opt=\"a b\" --flag"}, GnuStyle::lexer_config<char>()};
+            auto                    it = lexer.begin();
+            auto                    saved = it;
+            ++it;
+            expect(saved->kind == K::NamedParam);
+            expect(saved->name == std::string_view{"opt"});
+            expect(saved->value == std::string_view{"a b"});
+            expect(it->kind == K::NamedParam);
+            expect(it->name == std::string_view{"flag"});
+        }
+        // Overlong quoted tokens are explicit errors, not truncation.
+        {
+            std::string big = "\"" + std::string(2000, 'a') + "\"";
+            BasicWinArgvView<char> view{std::string_view{big}};
+            auto                   vit = view.begin();
+            expect(vit != std::default_sentinel);
+            expect(vit.overflow());
+            BasicCmdlineLexer<char> lexer{std::string_view{big}, GnuStyle::lexer_config<char>()};
+            auto                    it = lexer.begin();
+            expect(it != std::default_sentinel);
+            expect(it->kind == K::Error);
+            expect(it->has_value);
+        }
+    };
+
+    "plus_and_digit_policy"_test = [] {
+        // `+42` stays a positional number (never a cluster), like `-5`.
+        expect(
+            collect<GnuStyle>({
+                "+42"
+        }) == V{Got{K::Positional, "", "+42"}}
+        );
+        expect(
+            collect<GnuStyle>({
+                "-5x"
+        }) == V{Got{K::LikelyClusteredShortParam, "5x", ""}}
+        );
+    };
+
     return 0;
 }
