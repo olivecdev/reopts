@@ -40,6 +40,6 @@ pinned GCC out of the box, the override can go back to plain
 
 Everything also works with a manual toolchain — the CI workflow
 (`.github/workflows/ci.yml`) is the reference recipe: GCC 16 (via the
-`gcc:16` container image), CMake ≥ 3.26, `make`, `git`, and Boost.UT
+`gcc:16` container image), CMake ≥ 3.30, `make`, `git`, and Boost.UT
 2.3.1 installed as a header plus a CMake config file (exact URL, hash,
 and config in the workflow). No nix daemon, no flake evaluation.

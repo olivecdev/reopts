@@ -2,7 +2,15 @@
 
 Header-only, CMake-first. No generated code, no bundled dependencies;
 consumers need only the headers and a reflection-capable compiler
-(GCC 16+ with `-freflection`).
+(GCC 16+). `-freflection` propagates automatically via
+`reopts::reopts` on GCC 16+ — CMake consumers on the classic
+`reoptsConfig.cmake` path never pass it by hand (non-CMake builds pass
+it manually; the CPS-only case is noted below).
+
+No `__cpp_lib_reflection` / `__cpp_lib_define_static` branching:
+neither feature-test macro exists on the supported GCC 16 P2996
+implementation, so reflection is a hard requirement enforced at
+configure time, not a fallback path.
 
 ## Install
 
@@ -24,18 +32,20 @@ What lands under `<prefix>`:
 ## Consuming via CMake
 
 ```cmake
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 3.30)
 project(my_app LANGUAGES CXX)
 find_package(reopts CONFIG REQUIRED)
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE reopts::reopts)
-target_compile_options(my_app PRIVATE -freflection)  # P2996
 ```
 
 Set `CMAKE_PREFIX_PATH` to the install prefix (or install to a prefix
 already on it). The imported target is `reopts::reopts` either way and
-carries `c++26` as a compile feature.
+carries `c++26` as a compile feature plus `-freflection` as a compile
+option (present when the package was built with GCC 16+; a consumer on
+a toolchain without reflection fails regardless — the headers require
+P2996).
 
 ## The CPS file (`install(PACKAGE_INFO)`)
 
@@ -68,21 +78,28 @@ looks like this:
     "reopts" : {
       "type" : "interface",
       "includes" : [ "@prefix@/include" ],
-      "compile_features" : [ "c++26" ]
+      "compile_features" : [ "c++26" ],
+      "compile_flags" : [ "-freflection" ]
     }
   },
   "default_components" : [ "reopts" ]
 }
 ```
 
-Why both exports: `reoptsConfig.cmake` keeps every CMake back to 3.26
+Why both exports: `reoptsConfig.cmake` keeps every CMake back to 3.30
 working; `reopts.cps` lets non-CMake tooling — and CMake ≥ 4.3
 `find_package`, which reads CPS directly — consume the package without
 evaluating CMake script (verified: with the `cmake/` dir removed,
-`find_package(reopts CONFIG)` still resolves, builds, and runs against
-the `.cps` alone).
+`find_package(reopts CONFIG)` still resolves against the `.cps` alone).
+
+One gap, verified on CMake 4.3.4: its CPS reader drops
+`compile_flags`, so a CPS-only consumer does not inherit
+`-freflection` (the compile line lacks the flag and the headers fail
+with the compiler's own diagnostic). Until the reader handles flags,
+CPS-only consumers pass `-freflection` manually; classic-config
+consumers get it automatically from the target.
 
 The `PACKAGE_INFO` call is guarded on `CMAKE_VERSION >= 4.3`: older
 CMake configures and installs everything except the `.cps`, so the
-3.26 floor in `cmake_minimum_required` (and the stock-Ubuntu CI) keeps
-working.
+3.30 floor in `cmake_minimum_required` (and the trixie-based CI, whose
+apt cmake is 3.31) keeps working.

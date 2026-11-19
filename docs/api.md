@@ -74,6 +74,24 @@ anonymous unions/unnamed members (unsupported in a schema); and bare
 top-level `std::variant` alternatives with colliding names — they get the
 same uniqueness check as member subcommand slots.
 
+## Schema
+
+The CLI schema is the struct's accessible direct non-static data
+members, in declaration order:
+
+- Only **accessible direct non-static data members** are parsed. A
+  private or protected member is a **build error** naming the struct
+  (it would otherwise vanish silently). Base-class members, static
+  data members, and member functions are ignored — keep schema
+  structs flat and self-contained.
+- The struct must be **default-constructible**: parse
+  value-initializes the result, so a deleted default constructor is
+  a build error naming the struct. Every parsed member must be
+  assignable — `const` members are rejected at the assignment, and
+  reference members and C arrays fail with the compiler's own
+  diagnostic. Each bare-`variant` alternative dispatches through the
+  same parse, so alternatives must be default-constructible too.
+
 ## Type conventions
 
 Members default to named options (`--member-name`, cli-case). Plain scalars

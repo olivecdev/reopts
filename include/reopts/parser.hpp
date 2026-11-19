@@ -837,6 +837,14 @@ namespace reopts {
             static_assert(
                 std::meta::has_identifier(Member), anonymous_member_msg<Struct>()
             );
+            // L3 schema scope: only accessible direct non-static data
+            // members form the schema (base-class and static members are
+            // ignored, likewise). A hidden member would otherwise vanish
+            // silently — fail the build naming the struct instead. In
+            // `make_spec` so both the parse and help paths enforce it.
+            static_assert(
+                !struct_has_inaccessible_members<Struct>(), inaccessible_member_msg<Struct>()
+            );
             // M6 ASCII-only: CLI names derive from identifiers, but
             // identifiers may carry non-ASCII bytes — reject at the schema,
             // keeping the runtime widening compares valid.
@@ -1575,6 +1583,18 @@ namespace reopts {
         Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+        // L4 requirements: the schema struct is value-initialized below
+        // (`Struct result{}`), and every parsed member is assigned
+        // through a splice — so the struct must be
+        // default-constructible. Name it instead of leaking the
+        // value-init error. (Member assignability — no const/reference
+        // members — and default-constructible variant alternatives are
+        // documented in `docs/api.md`; their errors already point at
+        // the member or alternative.)
+        static_assert(
+            std::is_default_constructible_v<Struct>,
+            detail::not_default_constructible_msg<Struct>()
+        );
         // L1 struct blurb: at most one Help, no embedded NUL (member
         // payloads are checked in make_spec above).
         static_assert(

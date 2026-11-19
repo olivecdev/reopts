@@ -13,7 +13,7 @@
 #   SPDX-License-Identifier: Apache-2.0
 #
 # CMakeLists.txt optimized for a single-header-only-library project.
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 3.30)
 project(reopts VERSION 0.0.1
     DESCRIPTION "C++26 static-reflection command line parser"
     LANGUAGES CXX)
@@ -38,6 +38,19 @@ target_sources(reopts INTERFACE
           include/reopts/detail/reflection.hpp
 )
 target_compile_features(reopts INTERFACE cxx_std_26)
+
+# P2996 reflection for consumers (L6): the headers need `-freflection`
+# to parse, so propagate it automatically — `find_package` consumers
+# never pass it by hand. A plain option under a configure-time
+# compiler check, not a genex: the CPS `install(PACKAGE_INFO)` export
+# cannot represent generator expressions, and any toolchain able to
+# consume the library is GCC 16+ (reflection is a hard requirement —
+# other compilers fail at the headers regardless). The configure-time
+# FATAL_ERROR below stays as backstop for direct configures on
+# toolchains without reflection.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
+    target_compile_options(reopts INTERFACE -freflection)
+endif()
 
 # Private warning set for our own targets (tests, fuzz harnesses) — never
 # linked to the INTERFACE target, so consumers are unaffected.

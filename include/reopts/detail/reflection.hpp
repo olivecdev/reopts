@@ -232,6 +232,36 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
                            "supported in a reopts schema");
     }
 
+    // L3 schema scope: only accessible direct non-static data members
+    // form the schema. True when the struct hides members from the
+    // caller's access context (private/protected) that would otherwise
+    // be silently ignored — same context query as the member
+    // enumeration, so the two always agree.
+    template <typename Struct>
+    consteval bool struct_has_inaccessible_members() {
+        return std::meta::has_inaccessible_nonstatic_data_members(
+            ^^Struct, std::meta::access_context::current()
+        );
+    }
+
+    template <typename Struct>
+    consteval std::string inaccessible_member_msg() {
+        return std::string("reopts: struct '") + target_tag<^^Struct>() +
+               std::string("' has inaccessible non-static data members (e.g. "
+                           "private), which are not part of the CLI schema: "
+                           "make every parsed member public");
+    }
+
+    // L4 requirements: the schema struct is value-initialized by the
+    // parse, so it (and, for subcommands, each variant alternative)
+    // must be default-constructible.
+    template <typename Struct>
+    consteval std::string not_default_constructible_msg() {
+        return std::string("reopts: struct '") + target_tag<^^Struct>() +
+               std::string("' must be default-constructible: parse "
+                           "value-initializes the result (variant alternatives too)");
+    }
+
     template <typename Style, std::meta::info Member>
     consteval std::string non_ascii_name_msg() {
         return std::string("reopts: member '") + target_tag<Member>() +

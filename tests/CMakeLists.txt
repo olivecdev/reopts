@@ -22,6 +22,16 @@ add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
 add_reopts_test(reopts_help_chrono_tests test_help_chrono.cpp REFLECTION)
 add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
 
+# Session 06 ODR proof (L6): the same schema parses in two TUs linked
+# into one executable (reflection NTTPs, specs tables, and the chrono
+# specializations must merge cleanly). Deliberately NO manual
+# -freflection here — the flag must arrive via reopts::reopts (L6a);
+# if propagation regresses, this target fails to compile.
+add_executable(reopts_odr_tests test_odr_a.cpp test_odr_b.cpp)
+target_link_libraries(reopts_odr_tests PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
+target_compile_features(reopts_odr_tests PRIVATE cxx_std_26)
+add_test(NAME reopts_odr_tests COMMAND reopts_odr_tests)
+
 # Session 03 compile-fail tests: each TU under neg/ must NOT compile.
 # Inverted `try_compile` at configure time — success configures-fails.
 # This is the one shared mechanism for negative schema tests; later
@@ -56,3 +66,5 @@ add_reopts_neg_test(neg_custom_clock)
 add_reopts_neg_test(neg_nested_chrono)
 add_reopts_neg_test(neg_fixed_span)
 add_reopts_neg_test(neg_wrong_width_span)
+add_reopts_neg_test(neg_private_member)
+add_reopts_neg_test(neg_non_default_constructible)

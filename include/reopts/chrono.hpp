@@ -55,39 +55,41 @@ namespace reopts {
 
         // Routing opt-ins for `is_chrono_v` (false by default in
         // parser.hpp): all durations, all time points, and the
-        // calendrical types. Routing is deliberately broad — `select_setter`
+        // calendrical types. Specializations are explicitly `inline`
+        // (L6): this header is included in many TUs and the two-TU ODR
+        // test links them together. Routing is deliberately broad — `select_setter`
         // sends every chrono member to `assign_chrono`, which rejects
         // payloads `from_stream` cannot parse (steady/file/custom clocks)
         // with a message naming the member and the supported types (see
         // the H6 gate there). The `optional`/`vector` wrapper
         // specializations recurse so wrappers route like the plain type.
         template <typename Rep, typename Period>
-        constexpr bool is_chrono_v<std::chrono::duration<Rep, Period>> = true;
+        constexpr inline bool is_chrono_v<std::chrono::duration<Rep, Period>> = true;
         template <typename Clock, typename Duration>
-        constexpr bool is_chrono_v<std::chrono::time_point<Clock, Duration>> = true;
+        constexpr inline bool is_chrono_v<std::chrono::time_point<Clock, Duration>> = true;
         // Chrono works through the member wrappers: `optional`/`vector`
         // of a chrono type routes to `assign_chrono` like the plain type
         // (durations parse suffix syntax, the rest `from_stream`). Without
         // this header the primary stays false and members fail loudly in
         // `parse_value` with the include hint, as before.
         template <typename T>
-        constexpr bool is_chrono_v<std::optional<T>> = is_chrono_v<T>;
+        constexpr inline bool is_chrono_v<std::optional<T>> = is_chrono_v<T>;
         template <typename T, typename Alloc>
-        constexpr bool is_chrono_v<std::vector<T, Alloc>> = is_chrono_v<T>;
+        constexpr inline bool is_chrono_v<std::vector<T, Alloc>> = is_chrono_v<T>;
         template <>
-        constexpr bool is_chrono_v<std::chrono::day> = true;
+        constexpr inline bool is_chrono_v<std::chrono::day> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::month> = true;
+        constexpr inline bool is_chrono_v<std::chrono::month> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::year> = true;
+        constexpr inline bool is_chrono_v<std::chrono::year> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::weekday> = true;
+        constexpr inline bool is_chrono_v<std::chrono::weekday> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::month_day> = true;
+        constexpr inline bool is_chrono_v<std::chrono::month_day> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::year_month> = true;
+        constexpr inline bool is_chrono_v<std::chrono::year_month> = true;
         template <>
-        constexpr bool is_chrono_v<std::chrono::year_month_day> = true;
+        constexpr inline bool is_chrono_v<std::chrono::year_month_day> = true;
 
         template <typename T>
         struct is_duration : std::false_type {};
