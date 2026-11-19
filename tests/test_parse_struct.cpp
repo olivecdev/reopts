@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <locale>
+#include <memory_resource>
 #include <new>
 #include <reopts/reopts.hpp>
 #include <span>
@@ -215,6 +216,16 @@ namespace {
     struct WDefaultDateArgs {
         std::chrono::sys_days date;
         std::wstring          input;
+    };
+
+    // M2: custom allocators route, repeat, and require exactly like
+    // default-alloc vectors (chrono pmr vectors take the vector-chrono
+    // arms). Optional-inside-vector is the supported nesting.
+    struct PmrArgs {
+        std::pmr::vector<int>                  tags;
+        std::pmr::vector<std::optional<int>>   maybe_nums;
+        std::pmr::vector<std::chrono::seconds> timeouts;
+        std::string                            input;
     };
 
     struct DefaultStampArgs {
@@ -836,6 +847,54 @@ int main() {
         auto res = parse<PosIdArgs>({"--cmd=mod"});
         expect(res.has_value());
         expect(res->ids.empty());
+    };
+
+    "pmr_vector_repeatable"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a", "--tags=1", "--tags", "2", "--tags=3"});
+        expect(res.has_value());
+        expect(res->tags == std::pmr::vector<int>({1, 2, 3}));
+        expect(res->maybe_nums.empty());
+        expect(res->timeouts.empty());
+    };
+
+    "pmr_vector_absent_is_empty_and_optional"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(res->tags.empty());
+        expect(res->maybe_nums.empty());
+        expect(res->timeouts.empty());
+    };
+
+    "pmr_vector_optional_elements"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a", "--maybe-nums=1", "--maybe-nums="});
+        expect(res.has_value());
+        expect(res->maybe_nums.size() == 2u);
+        expect(res->maybe_nums[0] == std::optional<int>{1});
+        expect(!res->maybe_nums[1].has_value());
+    };
+
+    "pmr_vector_bad_element"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a", "--tags=1", "--tags=x"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "tags");
+    };
+
+    "pmr_vector_chrono"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a", "--timeouts=1500ms", "--timeouts=2s"});
+        expect(res.has_value());
+        expect(
+            res->timeouts == std::pmr::vector<std::chrono::seconds>(
+                                   {std::chrono::seconds{1}, std::chrono::seconds{2}}
+                               )
+        );
+    };
+
+    "pmr_vector_chrono_bad_element"_test = [] {
+        auto res = parse<PmrArgs>({"--input=a", "--timeouts=500ms", "--timeouts=xyz"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "timeouts");
     };
 
     "short_flag_and_values"_test = [] {

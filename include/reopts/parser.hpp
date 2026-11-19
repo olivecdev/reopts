@@ -106,10 +106,17 @@ namespace reopts {
         template <typename T>
         struct is_vector : std::false_type {};
 
-        template <typename T>
-        struct is_vector<std::vector<T>> : std::true_type {};
+        // Any allocator (M2): `std::pmr::vector<T>` and custom
+        // allocators route, repeat, and require exactly like
+        // `std::vector<T>`. Chrono's `unwrap_vector`/`is_chrono_v`
+        // already match `<T, Alloc>`, so chrono pmr vectors follow.
+        template <typename T, typename Alloc>
+        struct is_vector<std::vector<T, Alloc>> : std::true_type {};
 
-        /// Trailing-args capture: exactly `std::span<Char const* const>`.
+        /// Trailing-args capture: exactly `std::span<Char const* const>`
+        /// (dynamic extent — fixed extents cannot be assigned a
+        /// borrowed remainder and are rejected by the span-shape
+        /// assert in `make_spec`).
         /// Pure partial-matching on the resolved member type: no `requires`,
         /// no `::element_type` naming. (Those forms mis-evaluate to false for
         /// span members inside the describe/make_spec consteval cascade — a
@@ -118,9 +125,31 @@ namespace reopts {
         template <typename T, typename Char>
         struct is_trailing_span : std::false_type {};
 
-        template <typename Char, std::size_t Extent>
-        struct is_trailing_span<std::span<Char const* const, Extent>, Char> : std::true_type
-        {};
+        template <typename Char>
+        struct is_trailing_span<std::span<Char const* const>, Char> : std::true_type {};
+
+        /// Any `std::span` shape (any element type, any extent): the M3
+        /// span-shape assert in `make_spec` decides per parse width
+        /// whether it is a usable trailing span. Same pure
+        /// partial-matching as above (no `requires` naming).
+        template <typename T>
+        struct is_span_like : std::false_type {};
+
+        template <typename T, std::size_t Extent>
+        struct is_span_like<std::span<T, Extent>> : std::true_type {};
+
+        // M3 message: names the span-shaped member and states the exact
+        // rule (dynamic extent, matching width) it violates.
+        template <std::meta::info Member>
+        consteval std::string span_shape_msg() {
+            return std::string("reopts: member '") + target_tag<Member>() +
+                   std::string(
+                       "' cannot capture the `--` remainder: use exactly "
+                       "`std::span<char const* const>` (dynamic extent) for "
+                       "char parsing or `std::span<wchar_t const* const>` for "
+                       "wchar_t parsing"
+                   );
+        }
 
         /// Trailing-args capture: does the member borrow the contiguous `--`
         /// remainder, i.e. is it exactly `std::span<Char const* const>`?
@@ -129,6 +158,22 @@ namespace reopts {
         template <std::meta::info Member, typename Char>
         consteval bool member_is_trailing_span() {
             return is_trailing_span<typename[:type_of(Member):], Char>::value;
+        }
+
+        // M3/M7 span routing per caller: the parse path uses the
+        // instantiated width (a wrong-width or fixed-extent span falls
+        // to the named arm and trips the span-shape assert in
+        // `make_spec`); help renders width-agnostically (`Char=char`
+        // always) so it accepts either width and never asserts a shape
+        // it will not assign.
+        template <std::meta::info Member, typename Char, bool ForHelp>
+        consteval bool span_member_for() {
+            if constexpr (ForHelp) {
+                return member_is_trailing_span<Member, char>() ||
+                       member_is_trailing_span<Member, wchar_t>();
+            } else {
+                return member_is_trailing_span<Member, Char>();
+            }
         }
 
         /// Presence-only flag detection: plain `bool` or `std::optional<bool>`.
@@ -616,7 +661,9 @@ namespace reopts {
         // `parse_value` static_assert — even though the condition itself
         // evaluates true (verified: the taken arm's `is_span` reaches the
         // output when the assert is neutralized).
-        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec_for(std::true_type /*is_span*/) {
             static_assert(
                 Style::template lexer_config<Char>().allow_trailing_args(),
@@ -646,10 +693,21 @@ namespace reopts {
             };
         }
 
-        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec_for(std::false_type /*is_span*/) {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool counter = is_counter(Member);
+            // M7: help renders from the same fields but never calls the
+            // setter, so it must not instantiate `select_setter` (naming
+            // e.g. `assign_named<sys_days>` would pull in `parse_value`
+            // and its static_assert without <reopts/chrono.hpp>).
+            using Func = std::optional<ParseErrc> (*)(void*, std::basic_string_view<Char>, bool);
+            Func func  = nullptr;
+            if constexpr (!ForHelp) {
+                func = select_setter<Struct, Member, Char>();
+            }
             constexpr bool boolean = is_bool_flag<MemberType>::value;
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);
@@ -679,7 +737,7 @@ namespace reopts {
                     .is_subcommand = false,
                     .repeating    = is_vector<MemberType>::value,
                     .positional_label = cli_name_of<Style, Member>(),
-                    .func        = select_setter<Struct, Member, Char>(),
+                    .func        = func,
                 };
             } else {
                 if constexpr (counter) {
@@ -707,7 +765,7 @@ namespace reopts {
                     .is_subcommand = false,
                     .repeating = is_vector<MemberType>::value,
                     .positional_label = std::string_view{},
-                    .func = select_setter<Struct, Member, Char>(),
+                    .func = func,
                 };
             }
         }
@@ -717,7 +775,9 @@ namespace reopts {
         // constexpr` here would instantiate `select_setter` for the variant
         // member, hitting the `parse_value` static_assert). The false arm
         // continues into the existing span routing above.
-        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec_sub(std::true_type /*is_subcommand*/) {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) &&
@@ -751,14 +811,19 @@ namespace reopts {
             };
         }
 
-        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec_sub(std::false_type /*is_subcommand*/) {
-            constexpr bool span_member =
-                member_is_trailing_span<Member, char>() || member_is_trailing_span<Member, wchar_t>();
-            return make_spec_for<Struct, Style, Member, Char>(std::bool_constant<span_member>{});
+            constexpr bool span_member = span_member_for<Member, Char, ForHelp>();
+            return make_spec_for<Struct, Style, Member, Char, ForHelp>(
+                std::bool_constant<span_member>{}
+            );
         }
 
-        template <typename Struct, typename Style, std::meta::info Member, typename Char>
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec() {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool boolean = is_bool_flag<MemberType>::value;
@@ -847,12 +912,21 @@ namespace reopts {
                 !has_short_names(Member) || short_chars_valid<Member>(),
                 "Short option chars must be ASCII letters (digits never match standalone; use a long option)"
             );
+            // M3 span shape: a span-typed member must be a usable
+            // trailing span for this caller (parse width, or either
+            // width for help) — a fixed extent or wrong width fails
+            // here, naming the member, instead of the `operator=` wall
+            // at assignment or the `parse_value` wall in the named arm.
+            static_assert(
+                !is_span_like<MemberType>::value || span_member_for<Member, Char, ForHelp>(),
+                span_shape_msg<Member>()
+            );
             // Span capture is structural (which member, which width), not a
             // value annotation: route to the span arm before the
             // positional/named split. The subcommand slot routes first
             // (same discarded-arm quirk as the span: tag dispatch, not `if
             // constexpr`, keeps `select_setter` uninstantiated for it).
-            return make_spec_sub<Struct, Style, Member, Char>(
+            return make_spec_sub<Struct, Style, Member, Char, ForHelp>(
                 std::bool_constant<member_is_subcommand<Member>()>{}
             );
         }
@@ -871,17 +945,21 @@ namespace reopts {
             return specs;
         }
 
-        // Whether `Struct` captures the `--` remainder into a span member.
-        // Gates all span handling (including the extra argv pre-scan), so
-        // structs without one pay nothing.
-        template <typename Struct>
+        // Whether `Struct` captures the `--` remainder into a span member
+        // for the width being parsed. Gates all span handling (including
+        // the extra argv pre-scan), so structs without one pay nothing.
+        // Width-specific (M3): a wrong-width or fixed-extent span is not
+        // a trailing span here — it falls to the named arm and trips
+        // the span-shape assert in `make_spec` instead of the
+        // `operator=` wall at the assignment below.
+        template <typename Struct, typename Char>
         consteval bool has_span_member() {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
             bool found = false;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                if constexpr (member_is_trailing_span<m, Char>()) {
                     found = true;
                 }
             }
@@ -890,14 +968,14 @@ namespace reopts {
 
         // The span member's reflection info for the post-parse direct
         // assignment. Self-enforcing: two `--` remainders cannot exist.
-        template <typename Struct>
+        template <typename Struct, typename Char>
         consteval std::meta::info span_member_of() {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
             std::size_t count = 0;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                if constexpr (member_is_trailing_span<m, Char>()) {
                     ++count;
                 }
             }
@@ -905,7 +983,7 @@ namespace reopts {
                 throw "reopts structs support at most one span member";
             }
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                if constexpr (member_is_trailing_span<m, Char>()) {
                     return m;
                 }
             }
@@ -914,7 +992,7 @@ namespace reopts {
 
         // Span members model trailing CLI order, so the span must be the
         // last member of the struct. Vacuous without a span member.
-        template <typename Struct>
+        template <typename Struct, typename Char>
         consteval bool span_member_is_last() {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
@@ -923,7 +1001,7 @@ namespace reopts {
             bool        any      = false;
             std::size_t i        = 0;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, char>() || member_is_trailing_span<m, wchar_t>()) {
+                if constexpr (member_is_trailing_span<m, Char>()) {
                     span_idx = i;
                     any      = true;
                 }
@@ -1513,7 +1591,7 @@ namespace reopts {
         );
         // Span members model trailing CLI order: the span must be last.
         static_assert(
-            detail::span_member_is_last<Struct>(),
+            detail::span_member_is_last<Struct, Char>(),
             "Span members capture the trailing `--` remainder and must be "
             "the last member of the struct"
         );
@@ -1539,7 +1617,7 @@ namespace reopts {
         );
         static_assert(
             !detail::has_subcommand_member<Struct>() ||
-                (!detail::has_span_member<Struct>() &&
+                (!detail::has_span_member<Struct, Char>() &&
                  !detail::has_fillable_positional(specs)),
             "A subcommand variant owns the trailing remainder: no span member and "
             "no top-level positionals alongside it (the first positional token is "
@@ -1565,7 +1643,7 @@ namespace reopts {
                     cfg,
                     arg_count,
                     require_args,
-                    detail::has_span_member<Struct>(),
+                    detail::has_span_member<Struct, Char>(),
                     dispatch,
                     detail::select_names_equal<Style, Char>()
                 )) {
@@ -1597,7 +1675,7 @@ namespace reopts {
         // the lexer: the first argv element equal to the trailing delimiter.
         // Gated on `has_span_member` so structs without one pay nothing.
         std::span<Char const* const> trailing{};
-        if constexpr (detail::has_span_member<Struct>()) {
+        if constexpr (detail::has_span_member<Struct, Char>()) {
             if (!cfg.trailing_delimiter.empty()) {
                 for (std::size_t i = 0; i < args.size(); ++i) {
                     if (std::basic_string_view<Char>{args[i]} == cfg.trailing_delimiter) {
@@ -1611,8 +1689,8 @@ namespace reopts {
             detail::BasicLexer<Char>{args, cfg}, args.size(), cfg, require_args
         );
         if (result.has_value()) {
-            if constexpr (detail::has_span_member<Struct>()) {
-                result->[:detail::span_member_of<Struct>():] = trailing;
+            if constexpr (detail::has_span_member<Struct, Char>()) {
+                result->[:detail::span_member_of<Struct, Char>():] = trailing;
             }
         }
         return result;

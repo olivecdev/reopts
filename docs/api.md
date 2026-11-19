@@ -87,13 +87,13 @@ are required; `optional`, `vector`, `bool`, and counters are not.
 | `std::string_view` (+ wide variants) | zero-copy borrow | `--host localhost` | **yes** |
 | `std::string`, `std::filesystem::path` | owning copy | `--name "John Doe"` | **yes** |
 | `std::optional<T>` | optional named/positional | `--port 8080` | no |
-| `std::vector<T>` | repeatable (`--i a --i b`); positional vectors consume from their order on | `-I /a -I /b` | no (empty) |
-| `enum` / `enum class` | choice by enumerator name (`InvalidChoice` on mismatch; always exact, even under PowerShell) | `--format json` | **yes** |
+| `std::vector<T>` (any allocator, e.g. `std::pmr::vector<T>`) | repeatable (`--i a --i b`); positional vectors consume from their order on | `-I /a -I /b` | no (empty) |
+| enum / `enum class` | choice by enumerator name (`InvalidChoice` on mismatch; always exact, even under PowerShell) | `--format json` | **yes** |
 | `std::chrono::duration<…>` | unit-suffix syntax (`ns us ms s m min h d w`, bare = target period); fractions truncate | `--timeout 500ms` | **yes** |
 | chrono date/time (`sys_days`, …) | `from_stream` with per-type default format (`Format` overrides) | `--date 2026-09-03` | **yes** |
 | Your type + `value_parser<T, Char>` | your `parse` function (see below) | `--id 01J…` | per wrapper (plain: **yes**) |
 | `[[=Pos]] T` | positional, strict struct order | `app src dst` | iff `T` is required |
-| `std::span<Char const* const>` | `--` remainder (must be last; argv path only) | `app -- a b` | no (empty) |
+| `std::span<Char const* const>` | `--` remainder, dynamic extent only, matching the parse width (must be last; argv path only) | `app -- a b` | no (empty) |
 | `std::variant<…>` member | subcommand slot (must be last; no positionals/span alongside) | `tool add …` | iff non-`optional` |
 
 Enum, duration, and chrono members behave like scalars for
@@ -149,7 +149,10 @@ and `parse_value` is style-agnostic by design.
   positional from its order onward; nothing fillable may follow it
   (build error).
 - **`--`** switches to trailing mode: argv tokens are skipped by matching
-  and borrowed as one span for a trailing `span` member (raw-cmdline
+  and borrowed as one span for a trailing `span` member, which must be
+  exactly `std::span<char const* const>` (dynamic extent) for `char`
+  parsing or `std::span<wchar_t const* const>` for `wchar_t` parsing —
+  any other span shape is a build error naming the member (raw-cmdline
   remainders are `TrailingArgsNotSupported` — nothing to borrow from).
 - **Subcommands:** the first positional token dispatches by Style match
   against cli-case alternative type names plus type-level `Alternate`

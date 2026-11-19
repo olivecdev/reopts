@@ -161,8 +161,11 @@ namespace detail {
     }
 
     // Static description of every member, in declaration order. Reuses
-    // `make_spec` (same validation asserts as parsing) with `Char=char`:
-    // only the narrow names are needed, the setter is ignored.
+    // `make_spec` (same validation asserts as parsing) with `Char=char`
+    // and `ForHelp=true`: only the narrow names are needed, the setter
+    // is never instantiated (help renders without <reopts/chrono.hpp>
+    // and without per-width span assignment), and span detection stays
+    // width-agnostic.
     template <typename Struct, typename Style>
     consteval auto describe_help() {
         // L1 struct blurb (member payloads are checked in make_spec
@@ -177,7 +180,7 @@ namespace detail {
         std::array<HelpEntry, N>  entries{};
         std::size_t               i = 0;
         template for (constexpr auto member : members) {
-            constexpr auto spec = make_spec<Struct, Style, member, char>();
+            constexpr auto spec = make_spec<Struct, Style, member, char, true>();
             entries[i++]        = HelpEntry{
                            .name              = spec.name,
                            .short_names       = spec.short_names,

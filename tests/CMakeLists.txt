@@ -19,6 +19,7 @@ add_reopts_test(reopts_chunk_words_tests test_chunk_words.cpp)
 add_reopts_test(reopts_lexer_tests test_lexer.cpp)
 add_reopts_test(reopts_parse_struct_tests test_parse_struct.cpp REFLECTION)
 add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
+add_reopts_test(reopts_help_chrono_tests test_help_chrono.cpp REFLECTION)
 add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
 
 # Session 03 compile-fail tests: each TU under neg/ must NOT compile.
@@ -53,3 +54,5 @@ add_reopts_neg_test(neg_dash_subcommand_alias)
 add_reopts_neg_test(neg_unsupported_clock)
 add_reopts_neg_test(neg_custom_clock)
 add_reopts_neg_test(neg_nested_chrono)
+add_reopts_neg_test(neg_fixed_span)
+add_reopts_neg_test(neg_wrong_width_span)
