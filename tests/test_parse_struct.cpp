@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -353,11 +354,52 @@ namespace {
     };
 
     template <typename Struct>
+    class OwnedParseResult {
+      public:
+        OwnedParseResult(
+            std::vector<char const*> storage, std::expected<Struct, reopts::ParseError> result
+        ) : storage_(std::move(storage)), result_(std::move(result)) {}
+
+        OwnedParseResult(OwnedParseResult const&)            = delete;
+        OwnedParseResult& operator=(OwnedParseResult const&) = delete;
+        OwnedParseResult(OwnedParseResult&&)                 = default;
+        OwnedParseResult& operator=(OwnedParseResult&&)      = default;
+
+        [[nodiscard]]
+        bool has_value() const noexcept {
+            return result_.has_value();
+        }
+
+        explicit operator bool() const noexcept { return has_value(); }
+
+        Struct& operator*() { return *result_; }
+
+        Struct const& operator*() const { return *result_; }
+
+        Struct* operator->() { return &*result_; }
+
+        Struct const* operator->() const { return &*result_; }
+
+        Struct& value() & { return result_.value(); }
+
+        Struct const& value() const& { return result_.value(); }
+
+        reopts::ParseError& error() & { return result_.error(); }
+
+        reopts::ParseError const& error() const& { return result_.error(); }
+
+      private:
+        std::vector<char const*>                  storage_;
+        std::expected<Struct, reopts::ParseError> result_;
+    };
+
+    template <typename Struct>
     [[nodiscard]]
-    std::expected<Struct, reopts::ParseError> parse(std::initializer_list<char const*> argv) {
+    OwnedParseResult<Struct> parse(std::initializer_list<char const*> argv) {
         std::vector<char const*>     storage{argv};
         std::span<char const* const> span{storage.data(), storage.size()};
-        return reopts::detail::parse_struct<Struct>(span);
+        auto                         result = reopts::detail::parse_struct<Struct>(span);
+        return OwnedParseResult<Struct>{std::move(storage), std::move(result)};
     }
 } // namespace
 
