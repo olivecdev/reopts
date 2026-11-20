@@ -96,11 +96,11 @@ namespace detail {
     };
 
     // `primary, alias, ...` as one immortal string (same pack pattern as
-    // `short_names_of`: mutation feeding `define_static_string`). Appends
-    // raw (ptr, n) pairs instead of constructing from the views: the
-    // (ptr, n) string constructor null-checks its argument, and immortal
-    // pointers from `define_static_string` are not comparable in GCC's
-    // constant evaluator.
+    // `short_names_of`: mutation feeding `define_static_string`).
+    // constraints: GCC 16 P2996 cannot compare immortal pointers from
+    // `define_static_string` in its constant evaluator, so append raw
+    // (ptr, n) pairs instead of constructing from the views. Remove when
+    // immortal-pointer comparison becomes usable.
     template <typename Style, std::meta::info Alt>
     consteval std::string_view subcommand_spelling() {
         std::string s;
@@ -113,8 +113,8 @@ namespace detail {
         return std::string_view{std::define_static_string(s), s.size()};
     }
 
-    // `add|remove|...` for the usage line, immortal (same append rule as
-    // above).
+    // `add|remove|...` for the usage line, immortal (same raw-append rule as
+    // the marker above).
     template <typename Struct, typename Style>
     consteval std::string_view subcommand_usage() {
         static constexpr auto alts = subcommand_alternatives_of<Struct>();

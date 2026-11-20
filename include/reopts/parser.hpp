@@ -134,8 +134,10 @@ namespace reopts {
         struct is_vector<std::vector<T, Alloc>> : std::true_type {};
 
         /// Trailing capture: exactly `std::span<Char const* const>`; fixed
-        /// extents fail the span-shape assert. Partial specialization avoids
-        /// the GCC cascade quirk noted in ADR-008.
+        /// extents fail the span-shape assert.
+        // constraints: GCC 16 P2996 cannot use a `requires`/`::value_type`
+        // formulation for this reflection query, so match by partial
+        // specialization. Remove when the simpler formulation compiles.
         template <typename T, typename Char>
         struct is_trailing_span : std::false_type {};
 
@@ -673,8 +675,10 @@ namespace reopts {
             return ok;
         }
 
-        // Span arm selected by tag dispatch; an `if constexpr` discarded arm
-        // miscompiles on first use in this GCC cascade (ADR-008).
+        // Span arm selected by tag dispatch.
+        // constraints: GCC 16 P2996 instantiates the discarded `if constexpr`
+        // arm for the first span member, so keep the arms separate. Remove
+        // when discarded reflection arms stay uninstantiated.
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
@@ -784,7 +788,7 @@ namespace reopts {
             }
         }
 
-        // Subcommand arm; same tag-dispatch reason as the span arm.
+        // Subcommand arm; same tag-dispatch separation as the span-arm marker above.
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>

@@ -390,9 +390,10 @@ namespace reopts {
             return default_chrono_format_for(std::type_identity<T>{});
         }
 
-        // One member-shape layer, safely: non-matching shapes unwrap to
-        // `void` (never a hard error in `if constexpr` conditions, unlike
-        // naming `::value_type` on a non-wrapper).
+        // One member-shape layer; non-matching shapes unwrap to `void`.
+        // constraints: GCC 16 P2996 hard-errors if an `if constexpr`
+        // condition names `::value_type` on a non-wrapper, so keep the
+        // `void` fallback. Remove when the direct naming compiles.
         template <typename T>
         struct unwrap_optional {
             using type = void;

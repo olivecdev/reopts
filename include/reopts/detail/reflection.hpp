@@ -65,11 +65,11 @@ consteval std::string_view cli_name_of() {
     }
 }
 
-// One `[[=Alternate{"..."}]]` spelling as an immortal view (helper:
-// keeps local declarations out of the `template for` body below,
-// which GCC's template-body handling rejects). The extract result
-// is bound to a named constexpr local: a view straight off the
-// prvalue would dangle at the semicolon.
+// One `[[=Alternate{"..."}]]` spelling as an immortal view.
+// constraints: GCC 16 P2996 rejects local declarations in this `template for`
+// body, so the extraction stays in this helper; bind the extracted value to a
+// named constexpr local to avoid a dangling view. Remove when template-body
+// locals are accepted.
 template <std::meta::info Ann>
 consteval std::string_view alt_view_of() {
     constexpr auto ann = std::meta::extract<Alternate>(Ann);
@@ -78,9 +78,10 @@ consteval std::string_view alt_view_of() {
         std::define_static_string(std::string{raw}), raw.size()};
 }
 
-// Backing array for `alt_names_of`, built by pack expansion (no
-// mutation: mutated consteval locals are not usable in constant
-// expressions on this toolchain).
+// Backing array for `alt_names_of`, built by pack expansion.
+// constraints: GCC 16 P2996 cannot use mutated consteval locals in constant
+// expressions here, so build the array without mutation. Remove when mutated
+// consteval locals become usable.
 template <std::meta::info Member, std::size_t... Is>
 consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
     std::index_sequence<Is...>
@@ -351,8 +352,7 @@ struct variant_alternatives<std::variant<Ts...>> {
 
 // True for the subcommand slot: a `std::variant<...>` member (or
 // `std::optional` thereof, making the subcommand optional). Pure
-// type matching like `is_vector` — no `requires` naming (see the
-// `is_trailing_span` note on GCC reflection quirks).
+// partial matching (see the `is_trailing_span` marker).
 template <std::meta::info Member>
 consteval bool member_is_subcommand() {
     using MemberType = typename[:type_of(Member):];
