@@ -1,7 +1,3 @@
-// Help-only TU: includes just <reopts/help.hpp> — no
-// <reopts/reopts.hpp>, no <reopts/chrono.hpp>. A struct with chrono
-// members must still build and render (help never instantiates
-// setters, so the parse_value wall is out of reach).
 #include <boost/ut.hpp>
 #include <chrono>
 #include <reopts/help.hpp>
@@ -12,7 +8,7 @@ namespace {
         std::chrono::sys_days date;
         std::chrono::seconds  timeout = std::chrono::seconds{0};
     };
-} // namespace
+}
 
 int main() {
     using namespace boost::ut;

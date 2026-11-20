@@ -26,7 +26,15 @@ logic divergences are findings.
 | `fuzz_cmdline` | splitter + `BasicCmdlineLexer`, 4 alphabets | split stays in-bounds + terminates, span-vs-cmdline token equivalence, narrow/wide parity |
 | `fuzz_style` | `CliStyle` surface (naming, `names_equal`, bundled configs) | exact⇒fold implication, fold reflexivity, narrow/wide naming agreement, determinism + length bounds, bundled alphabets sane |
 
-Bounds are hardcoded PR-smoke caps: ≤64 args / 512 B each (lexer),
+What each harness asserts beyond crash-freedom (the `fail("...")` messages):
+
+- `fuzz_chunk_words`: no empty word, every word aliases the source range, iteration terminates, two begins stay equal through lockstep increments, post-increment stays coherent, ASCII-widened input yields the same word count.
+- `fuzz_lexer`: every non-empty name/value aliases some argv element, `has_value` implies the separator occurs in argv, token count ≤ argv count, re-lex yields the same Kind sequence, ASCII-widened storage yields identical Kind sequences per alphabet.
+- `fuzz_cmdline`: 9 fixed `CommandLineToArgvW` vectors must reproduce exactly on every input; split parts stay within the cmdline and iteration terminates; span-Lexer-over-split and CmdlineLexer token streams agree per alphabet (inputs with an overlong quoted token skip this check: the cmdline lexer reports an explicit overflow error there); ASCII-widened input yields the same Kind sequence per alphabet.
+- `fuzz_style`: every exact match is a fold match, matching is reflexive, naming is deterministic with length bounds (GNU ≤ 2×, PowerShell ≤ 1×), narrow/wide naming agrees; plus once-only spot checks of the fold/exact distinction and the bundled alphabets.
+- `fuzz_parse`: every input parses identically twice across all four type/style combos plus the cmdline form (success compares value + `prog`, errors compare code + `argv`); every outcome renders `message()`/`help_message()` for coverage.
+
+Bounds are hardcoded smoke caps: ≤64 args / 512 B each (lexer),
 4 KiB cmdline, 512 B chunk id, 1 KiB style input.
 
 Run the corpus, then fuzz briefly:
@@ -78,7 +86,7 @@ libFuzzer merge), then promote the reduced unit as a `seed*` file.
 
 ## Scaling up
 
-The PR smoke above is the default. For longer runs, raise
+The smoke run above is the default. For longer runs, raise
 `-max_total_time` (libFuzzer) / `-V` seconds (AFL++) and, for the
 nightly/gigantic shapes, raise the harness caps (arg count, per-arg
 bytes, cmdline/span sizes) — they are constants at the top of each

@@ -1,5 +1,3 @@
-// TU 2 of the two-TU ODR proof: parses the same shared schema,
-// then drives both TUs and requires identical results.
 #include "odr_args.hpp"
 
 #include <boost/ut.hpp>
@@ -9,7 +7,7 @@ namespace reopts_odr {
     parse_in_b(std::span<char const* const> args) {
         return reopts::parse<OdrArgs>(args);
     }
-} // namespace reopts_odr
+}
 
 int main() {
     using namespace boost::ut;

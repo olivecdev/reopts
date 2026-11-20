@@ -1,14 +1,3 @@
-// AFL++ engine harness: the full parse() surface (GNU + PowerShell,
-// argv + cmdline forms) over a kitchen-sink struct, a subcommand variant,
-// and both styles. Needs -freflection, so GCC-only — Clang builds stop at
-// <meta>. Pair with afl-g++-fast for coverage (plain g++ still gives the
-// sanitizers, just no feedback).
-//
-// Dual entry: AFL++ drives main() (stdin, forkserver-friendly, no AFL API
-// coupled in); a future Clang with P2996 can use LLVMFuzzerTestOneInput.
-// Invariants are crash-freedom (sanitizers trap) plus parse determinism:
-// every input parses identically twice (the lookahead restores iterators,
-// so a divergence would mean engine state leaks between parses).
 #include <reopts/reopts.hpp>
 
 #include <algorithm>
@@ -43,16 +32,14 @@ struct GnuArgs {
     [[=reopts::Count]] int                    verbosity = 0;
     std::span<char const* const>              rest;
 
-    // Span has no operator==: compare everything else by value, the
-    // remainder element-wise (both parses borrow the same argv, so
-    // pointers coincide — a stricter check than content equality).
     friend bool operator==(GnuArgs const& a, GnuArgs const& b) {
+        bool rest_equal = a.rest.size() == b.rest.size() &&
+                          std::equal(a.rest.begin(), a.rest.end(), b.rest.begin());
         return a.verbose == b.verbose && a.port == b.port && a.host == b.host &&
                a.level == b.level && a.inc == b.inc && a.timeout == b.timeout &&
                a.date == b.date && a.since == b.since && a.budgets == b.budgets &&
                a.out == b.out && a.color == b.color && a.sync == b.sync &&
-               a.verbosity == b.verbosity && a.rest.size() == b.rest.size() &&
-               std::equal(a.rest.begin(), a.rest.end(), b.rest.begin());
+               a.verbosity == b.verbosity && rest_equal;
     }
 };
 
@@ -111,53 +98,54 @@ struct PsTool {
     __builtin_trap();
 }
 
-// Parse twice; the engine holds no cross-parse state, so both outcomes
-// (value or error) must agree exactly.
 template <typename T, typename Style, typename Char>
 void check_deterministic(std::span<Char const* const> args) {
-    auto first  = reopts::parse<T, Style, Char>(args);
-    auto second = reopts::parse<T, Style, Char>(args);
-    if (first.has_value() != second.has_value()) {
-        fail("nondeterministic success");
-    }
-    if (!first.has_value()) {
-        if (first.error().code != second.error().code ||
-            first.error().argv != second.error().argv) {
-            fail("nondeterministic error");
+    auto first_parse = reopts::parse<T, Style, Char>(args);
+    auto second_parse = reopts::parse<T, Style, Char>(args);
+    auto outcomes_agree = [&] {
+        if (first_parse.has_value() != second_parse.has_value()) {
+            fail("nondeterministic success");
         }
-        volatile auto m = reopts::message(first.error());
-        (void)m;
-        return;
-    }
-    if (!(first->value == second->value) || first->prog != second->prog) {
-        fail("nondeterministic value");
-    }
-    volatile auto h = reopts::help_message<T, Style>("prog");
-    (void)h;
+        if (!first_parse.has_value()) {
+            if (first_parse.error().code != second_parse.error().code ||
+                first_parse.error().argv != second_parse.error().argv) {
+                fail("nondeterministic error");
+            }
+            volatile auto error_text = reopts::message(first_parse.error());
+            (void)error_text;
+            return false;
+        }
+        if (!(first_parse->value == second_parse->value) || first_parse->prog != second_parse->prog) {
+            fail("nondeterministic value");
+        }
+        volatile auto help_text = reopts::help_message<T, Style>("prog");
+        (void)help_text;
+        return true;
+    };
+    (void)outcomes_agree();
 }
 
 void run_bytes(unsigned char const* data, unsigned long size) {
     if (size > 16384) {
         size = 16384;
     }
-    // Shape bytes into argv: split on NUL, cap 64 args / 512B each.
-    std::vector<std::string> owned;
-    std::string              cur;
-    for (unsigned long i = 0; i < size && owned.size() < 64; ++i) {
+    std::vector<std::string> arg_storage;
+    std::string current_arg;
+    for (unsigned long i = 0; i < size && arg_storage.size() < 64; ++i) {
         if (data[i] == 0) {
-            owned.push_back(cur);
-            cur.clear();
+            arg_storage.push_back(current_arg);
+            current_arg.clear();
         } else {
-            if (cur.size() < 512) {
-                cur.push_back(static_cast<char>(data[i]));
+            if (current_arg.size() < 512) {
+                current_arg.push_back(static_cast<char>(data[i]));
             }
         }
     }
-    owned.push_back(cur);
+    arg_storage.push_back(current_arg);
 
     std::vector<char const*> argv;
     argv.push_back("prog");
-    for (auto const& s : owned) {
+    for (auto const& s : arg_storage) {
         argv.push_back(s.c_str());
     }
     std::span<char const* const> args{argv.data(), argv.size()};
@@ -167,29 +155,25 @@ void run_bytes(unsigned char const* data, unsigned long size) {
     check_deterministic<GnuTool, reopts::GNUStyle>(args);
     check_deterministic<PsTool, reopts::PowerShellStyle>(args);
 
-    // Cmdline form: real command lines carry no NULs; truncate there.
-    std::string_view cmd{reinterpret_cast<char const*>(data), size};
-    if (auto pos = cmd.find('\0'); pos != std::string_view::npos) {
-        cmd.remove_suffix(cmd.size() - pos);
+    std::string_view cmdline{reinterpret_cast<char const*>(data), size};
+    if (auto pos = cmdline.find('\0'); pos != std::string_view::npos) {
+        cmdline.remove_suffix(cmdline.size() - pos);
     }
     {
-        auto first  = reopts::parse<GnuArgs>(cmd);
-        auto second = reopts::parse<GnuArgs>(cmd);
-        if (first.has_value() != second.has_value()) {
+        auto first_parse = reopts::parse<GnuArgs>(cmdline);
+        auto second_parse = reopts::parse<GnuArgs>(cmdline);
+        if (first_parse.has_value() != second_parse.has_value()) {
             fail("nondeterministic cmdline success");
         }
-        if (!first.has_value() && first.error().code != second.error().code) {
+        if (!first_parse.has_value() && first_parse.error().code != second_parse.error().code) {
             fail("nondeterministic cmdline error");
         }
     }
 }
 
-} // namespace
+}
 
 #if defined(__AFL_COMPILER) || !defined(__clang__)
-// Direct entry: slurp stdin per exec (forkserver-friendly; no AFL API
-// coupled in, so plain runs, deferred mode, and afl-fuzz all work
-// unchanged). libFuzzer never sees this TU (no <meta> under Clang).
 int main() {
     std::string input;
     char        buf[4096];
@@ -206,7 +190,6 @@ int main() {
     return 0;
 }
 #else
-// Future Clang-with-reflection entry (currently unbuildable: <meta>).
 extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long size) {
     run_bytes(data, size);
     return 0;

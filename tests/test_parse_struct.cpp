@@ -18,7 +18,7 @@
 namespace {
     bool        g_count_allocs = false;
     std::size_t g_alloc_count  = 0;
-} // namespace
+}
 
 void* operator new(std::size_t n) {
     if (g_count_allocs) {
@@ -60,8 +60,7 @@ namespace {
         std::string                        mode;
     };
 
-    // Non-owning members only, so a successful parse needs no heap at all.
-    struct ViewArgs {
+    struct NonOwningViewArgs {
         std::string_view input;
         int              count;
     };
@@ -208,7 +207,6 @@ namespace {
         std::string          input;
     };
 
-    // No Format: per-type default kicks in.
     struct DefaultDateArgs {
         std::chrono::sys_days date;
         std::string           input;
@@ -219,10 +217,7 @@ namespace {
         std::wstring          input;
     };
 
-    // Custom allocators route, repeat, and require exactly like
-    // default-alloc vectors (chrono pmr vectors take the vector-chrono
-    // arms). Optional-inside-vector is the supported nesting.
-    struct PmrArgs {
+    struct PmrVectorsLikeDefaultArgs {
         std::pmr::vector<int>                  tags;
         std::pmr::vector<std::optional<int>>   maybe_nums;
         std::pmr::vector<std::chrono::seconds> timeouts;
@@ -259,14 +254,10 @@ namespace {
         std::string                          mode;
     };
 
-    // Stand-in for a third-party ULID type (e.g. a ulid26 library): the
-    // library never sees its parsing function, only the `value_parser`
-    // specializations below (explicit specializations live at global
-    // scope, in an enclosing namespace of `reopts` — never in here).
-    struct Ulid {
+    struct UlidStandin {
         std::string text;
 
-        bool operator==(Ulid const& other) const { return text == other.text; }
+        bool operator==(UlidStandin const& other) const { return text == other.text; }
     };
 
     constexpr bool is_crockford(char c) {
@@ -274,28 +265,26 @@ namespace {
                (c >= 'M' && c <= 'N') || (c >= 'P' && c <= 'T') || (c >= 'V' && c <= 'Z');
     }
 
-    struct UlidArgs {
-        Ulid        id;
+    struct UlidStandinArgs {
+        UlidStandin        id;
         std::string input;
     };
 
-    struct OptUlidArgs {
-        std::optional<Ulid> id;
+    struct OptUlidStandinArgs {
+        std::optional<UlidStandin> id;
         std::string         input;
     };
 
-    struct VecUlidArgs {
-        std::vector<Ulid> id;
+    struct VecUlidStandinArgs {
+        std::vector<UlidStandin> id;
         std::string       input;
     };
 
-    struct WUlidArgs {
-        Ulid         id;
+    struct WUlidStandinArgs {
+        UlidStandin         id;
         std::wstring input;
     };
 
-    // A custom parser returning `NoArguments` must surface as an error,
-    // not as a silent success.
     struct BadSentinel {
         std::string text;
     };
@@ -305,8 +294,6 @@ namespace {
         std::string input;
     };
 
-    // Parsed with PowerShellStyle (PascalCase names, `-` longs, `:`
-    // separator, `No` negation, case-insensitive matching).
     struct PowerArgs {
         int                  port;
         bool                 verbose = false;
@@ -400,14 +387,11 @@ namespace {
         auto                         result = reopts::detail::parse_struct<Struct>(span);
         return OwnedParseResult<Struct>{std::move(storage), std::move(result)};
     }
-} // namespace
+}
 
-// Custom value type wiring for the test ULID above: narrow parsing does
-// the real validation, wide delegates through an ASCII stack buffer (no
-// heap) — the documented pattern for ASCII-encoded custom types.
 template <>
-struct reopts::value_parser<Ulid, char> {
-    static std::expected<Ulid, reopts::ParseErrc> parse(std::string_view text) {
+struct reopts::value_parser<UlidStandin, char> {
+    static std::expected<UlidStandin, reopts::ParseErrc> parse(std::string_view text) {
         if (text.size() != 26) {
             return std::unexpected(reopts::ParseErrc::InvalidFormat);
         }
@@ -416,13 +400,13 @@ struct reopts::value_parser<Ulid, char> {
                 return std::unexpected(reopts::ParseErrc::InvalidFormat);
             }
         }
-        return Ulid{std::string{text}};
+        return UlidStandin{std::string{text}};
     }
 };
 
 template <>
-struct reopts::value_parser<Ulid, wchar_t> {
-    static std::expected<Ulid, reopts::ParseErrc> parse(std::wstring_view text) {
+struct reopts::value_parser<UlidStandin, wchar_t> {
+    static std::expected<UlidStandin, reopts::ParseErrc> parse(std::wstring_view text) {
         char buf[32] = {};
         if (text.size() != 26) {
             return std::unexpected(reopts::ParseErrc::InvalidFormat);
@@ -433,7 +417,7 @@ struct reopts::value_parser<Ulid, wchar_t> {
             }
             buf[i] = static_cast<char>(text[i]);
         }
-        return reopts::value_parser<Ulid, char>::parse(std::string_view{buf, text.size()});
+        return reopts::value_parser<UlidStandin, char>::parse(std::string_view{buf, text.size()});
     }
 };
 
@@ -455,12 +439,11 @@ int main() {
     using namespace boost::ut;
     using namespace boost::ut::literals;
 
-    "named_required_happy"_test = [] {
+    "named_required_happy_order_independent"_test = [] {
         auto res = parse<ServerArgs>({"--input-path=data.csv", "--count=42"});
         expect(res.has_value());
         expect(res->input_path == "data.csv");
         expect(res->count == 42);
-        // Order-independent.
         auto res2 = parse<ServerArgs>({"--count=7", "--input-path=a.txt"});
         expect(res2.has_value());
         expect(res2->input_path == "a.txt");
@@ -495,9 +478,7 @@ int main() {
         expect(res.error().argv == "count");
     };
 
-    "wide_non_ascii_values_rejected"_test = [] {
-        // narrow_copy rejects non-ASCII code units (and negatives on
-        // signed-wchar_t platforms) instead of truncating them.
+    "wide_non_ascii_values_rejected_without_truncation_including_negative_wchar"_test = [] {
         auto bad = reopts::parse_value<int, wchar_t>(L"\u00e9");
         expect(!bad.has_value());
         expect(bad.error() == reopts::ParseErrc::InvalidFormat);
@@ -579,7 +560,6 @@ int main() {
     };
 
     "spaced_value_not_stolen_by_positional"_test = [] {
-        // Without the join, "fast" would fill dst and "b.txt" would be extra.
         auto res = parse<CopyArgs>({"a.txt", "--mode", "fast", "b.txt"});
         expect(res.has_value());
         expect(res->src == "a.txt");
@@ -602,15 +582,13 @@ int main() {
     };
 
     "spaced_explicit_empty_does_not_claim"_test = [] {
-        // The inline `=` pins the value to empty; the next token is not consumed.
         auto res = parse<ServerArgs>({"--input-path=", "stray", "--count=1"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
         expect(res.error().argv == "input-path");
     };
 
-    "spaced_negative_number"_test = [] {
-        // `-5` lexes as Positional (numbers first), so the parser can claim it.
+    "spaced_negative_number_claimed_as_positional"_test = [] {
         auto res = parse<ServerArgs>({"--input-path=a", "--count", "-5"});
         expect(res.has_value());
         expect(res->count == -5);
@@ -624,7 +602,6 @@ int main() {
     };
 
     "counter_absent_is_zero_and_optional"_test = [] {
-        // An unseen counter is not a MissingRequiredParam: it keeps its default.
         auto res = parse<CounterArgs>({"--input=a"});
         expect(res.has_value());
         expect(res->verbosity == 0);
@@ -645,7 +622,6 @@ int main() {
     };
 
     "counter_does_not_claim_positional"_test = [] {
-        // The counter must not eat "a.txt" as a spaced value.
         auto res = parse<VerboseCopy>({"--verbosity", "a.txt", "b.txt"});
         expect(res.has_value());
         expect(res->verbosity == 1);
@@ -683,7 +659,6 @@ int main() {
     };
 
     "flag_does_not_claim_positional"_test = [] {
-        // The flag must not eat "out.txt" as a spaced value.
         auto res = parse<FlagPosArgs>({"--flag", "out.txt"});
         expect(res.has_value());
         expect(res->flag == true);
@@ -698,7 +673,6 @@ int main() {
     };
 
     "flag_spaced_true_is_not_a_value"_test = [] {
-        // No consumption: "true" stays a positional and has nowhere to go.
         auto res = parse<FlagArgs>({"--sync", "true", "--input=a"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
@@ -774,7 +748,6 @@ int main() {
     };
 
     "negation_unknown_without_annotation"_test = [] {
-        // `force` is a plain bool: only the positive spelling exists.
         auto res = parse<FlagArgs>({"--input=a", "--no-force"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidParam);
@@ -861,8 +834,7 @@ int main() {
         expect(res->include.empty());
     };
 
-    "positional_vector_accumulates"_test = [] {
-        // Taskwarrior-style ID lists: bare positionals collect in order.
+    "positional_vector_accumulates_bare_positionals_in_order"_test = [] {
         auto res = parse<PosIdArgs>({"1", "2", "3", "--cmd=mod"});
         expect(res.has_value());
         expect(res->ids == std::vector<unsigned>{1u, 2u, 3u});
@@ -891,7 +863,7 @@ int main() {
     };
 
     "pmr_vector_repeatable"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a", "--tags=1", "--tags", "2", "--tags=3"});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--tags=1", "--tags", "2", "--tags=3"});
         expect(res.has_value());
         expect(res->tags == std::pmr::vector<int>({1, 2, 3}));
         expect(res->maybe_nums.empty());
@@ -899,7 +871,7 @@ int main() {
     };
 
     "pmr_vector_absent_is_empty_and_optional"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a"});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a"});
         expect(res.has_value());
         expect(res->tags.empty());
         expect(res->maybe_nums.empty());
@@ -907,7 +879,7 @@ int main() {
     };
 
     "pmr_vector_optional_elements"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a", "--maybe-nums=1", "--maybe-nums="});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--maybe-nums=1", "--maybe-nums="});
         expect(res.has_value());
         expect(res->maybe_nums.size() == 2u);
         expect(res->maybe_nums[0] == std::optional<int>{1});
@@ -915,14 +887,14 @@ int main() {
     };
 
     "pmr_vector_bad_element"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a", "--tags=1", "--tags=x"});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--tags=1", "--tags=x"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidFormat);
         expect(res.error().argv == "tags");
     };
 
     "pmr_vector_chrono"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a", "--timeouts=1500ms", "--timeouts=2s"});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--timeouts=1500ms", "--timeouts=2s"});
         expect(res.has_value());
         expect(
             res->timeouts == std::pmr::vector<std::chrono::seconds>(
@@ -932,7 +904,7 @@ int main() {
     };
 
     "pmr_vector_chrono_bad_element"_test = [] {
-        auto res = parse<PmrArgs>({"--input=a", "--timeouts=500ms", "--timeouts=xyz"});
+        auto res = parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--timeouts=500ms", "--timeouts=xyz"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidFormat);
         expect(res.error().argv == "timeouts");
@@ -1005,19 +977,16 @@ int main() {
         expect(res->verbose == 3);
     };
 
-    "cluster_explicit_bool_stays_presence"_test = [] {
+    "cluster_explicit_bool_stays_presence_and_trailing_true_errors"_test = [] {
         auto res = parse<ClusterArgs>({"-vs", "--inc=z", "--input=y"});
         expect(res.has_value());
         expect(res->verbose == 1 && res->sync == true);
-        // Bundles steal nothing: `true` stays positional and errors loudly.
         auto res2 = parse<ClusterArgs>({"-vs", "--inc=z", "true", "--input=y"});
         expect(!res2.has_value());
         expect(res2.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
     };
 
-    "cluster_value_taker_wins"_test = [] {
-        // `a` is a declared short, but the value-taker consumes the rest
-        // of the token instead of bundling: `-Ia` is `I="a"`, not `a=true`.
+    "cluster_value_taker_consumes_rest_instead_of_bundling"_test = [] {
         auto res = parse<ClusterArgs>({"-Ia", "--input=y"});
         expect(res.has_value());
         expect(res->inc == "a");
@@ -1068,9 +1037,8 @@ int main() {
         expect(res.error().argv == "date");
     };
 
-    "chrono_default_format"_test = [] {
+    "chrono_default_format_sys_days_uses_ymd"_test = [] {
         using namespace std::chrono;
-        // sys_days without Format: default %Y-%m-%d.
         auto res = parse<DefaultDateArgs>({"--input=a", "--date=2026-11-18"});
         expect(res.has_value());
         expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
@@ -1114,7 +1082,7 @@ int main() {
         expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
     };
 
-    "duration_suffix_units"_test = [] {
+    "duration_suffix_units_with_truncation_toward_zero"_test = [] {
         using namespace std::chrono;
         auto ms = [](std::initializer_list<char const*> a) {
             auto res = parse<DurationArgs>(a);
@@ -1135,7 +1103,6 @@ int main() {
         expect(ms({"--timeout=-5s", "--input=a"}) == milliseconds(-5000));
         expect(ms({"--timeout=+3s", "--input=a"}) == milliseconds(3000));
         expect(ms({"--timeout", "500ms", "--input=a"}) == milliseconds(500));
-        // Truncation toward zero, like duration_cast.
         auto secs = parse<OptDurationArgs>({"--wait=1500ms", "--input=a"});
         expect(secs.has_value());
         expect(secs->wait == seconds(1));
@@ -1197,9 +1164,8 @@ int main() {
         expect(vec->timeout[1] == milliseconds(500));
     };
 
-    "duration_int64_boundaries"_test = [] {
+    "duration_int64_boundaries_exact_without_float_rounding"_test = [] {
         using namespace std::chrono;
-        // Exact at the bounds: integer ticks, no float rounding.
         auto ok = parse<DurationArgs>({"--timeout=9223372036854775807ms", "--input=a"});
         expect(ok.has_value());
         expect(ok->timeout == milliseconds(9223372036854775807LL));
@@ -1212,7 +1178,6 @@ int main() {
         auto under = parse<DurationArgs>({"--timeout=-9223372036854775809ms", "--input=a"});
         expect(!under.has_value());
         expect(under.error().code == reopts::ParseErrc::InvalidFormat);
-        // Boundaries through unit scaling: exact, not rounded.
         auto s_ok = parse<OptDurationArgs>({"--wait=9223372036854775807s", "--input=a"});
         expect(s_ok.has_value());
         expect(s_ok->wait == seconds(9223372036854775807LL));
@@ -1221,7 +1186,7 @@ int main() {
         expect(s_over.error().code == reopts::ParseErrc::InvalidFormat);
     };
 
-    "duration_uint64_boundaries"_test = [] {
+    "duration_uint64_boundaries_pow2_fits_unsigned_and_negative_zero_is_zero"_test = [] {
         using namespace std::chrono;
         using ums = duration<unsigned long long, std::milli>;
         auto max  = parse<U64DurationArgs>({"--timeout=18446744073709551615ms", "--input=a"});
@@ -1230,7 +1195,6 @@ int main() {
         auto over = parse<U64DurationArgs>({"--timeout=18446744073709551616ms", "--input=a"});
         expect(!over.has_value());
         expect(over.error().code == reopts::ParseErrc::InvalidFormat);
-        // 2^63 fits an unsigned rep but not a signed one.
         auto pow2 = parse<U64DurationArgs>({"--timeout=9223372036854775808ms", "--input=a"});
         expect(pow2.has_value());
         expect(pow2->timeout == ums(9223372036854775808ULL));
@@ -1240,7 +1204,6 @@ int main() {
         auto negfrac = parse<U64DurationArgs>({"--timeout=-0.5ms", "--input=a"});
         expect(!negfrac.has_value());
         expect(negfrac.error().code == reopts::ParseErrc::InvalidFormat);
-        // Explicit negative zero is still zero.
         auto negzero = parse<U64DurationArgs>({"--timeout=-0ms", "--input=a"});
         expect(negzero.has_value());
         expect(negzero->timeout == ums(0));
@@ -1249,9 +1212,8 @@ int main() {
         expect(negzerofrac->timeout == ums(0));
     };
 
-    "duration_nanos_large"_test = [] {
+    "duration_nanos_large_exact_beyond_double_precision"_test = [] {
         using namespace std::chrono;
-        // 2^53 + 1: not representable in a double — exact here.
         auto exact = parse<NanosArgs>({"--timeout=9007199254740993ns", "--input=a"});
         expect(exact.has_value());
         expect(exact->timeout == nanoseconds(9007199254740993LL));
@@ -1263,13 +1225,11 @@ int main() {
         expect(over.error().code == reopts::ParseErrc::InvalidFormat);
     };
 
-    "duration_fraction_truncation"_test = [] {
+    "duration_fraction_truncation_toward_zero_pinned_with_extra_digits_dropped"_test = [] {
         using namespace std::chrono;
-        // Toward zero, pinned.
         auto down = parse<DurationArgs>({"--timeout=1.999s", "--input=a"});
         expect(down.has_value());
         expect(down->timeout == milliseconds(1999));
-        // Digits past 19 are consumed but dropped, then truncated.
         auto dropped = parse<DurationArgs>({"--timeout=1.00000000000000000001s", "--input=a"});
         expect(dropped.has_value());
         expect(dropped->timeout == milliseconds(1000));
@@ -1300,18 +1260,15 @@ int main() {
         expect(uok.has_value());
     };
 
-    "duration_floating_rep"_test = [] {
+    "duration_floating_rep_approximate_long_double_path"_test = [] {
         using namespace std::chrono;
-        // Floating reps keep the approximate long-double path.
         auto res = parse<FDurationArgs>({"--timeout=1.5s", "--input=a"});
         expect(res.has_value());
         expect(res->timeout == duration<double, std::milli>(1500.0));
     };
 
-    "chrono_classic_locale"_test = [] {
+    "chrono_classic_locale_weekday_names_with_numerics_unaffected"_test = [] {
         using namespace std::chrono;
-        // Weekday names parse in the classic locale no matter what the
-        // application installed globally (skipped when pt_BR is missing).
         struct GlobalGuard {
             std::locale prev;
             bool        installed = false;
@@ -1334,7 +1291,6 @@ int main() {
         auto res = parse<WeekdayArgs>({"--day=Wed", "--input=a"});
         expect(res.has_value());
         expect(res->day == Wednesday);
-        // Numerics are unaffected either way.
         auto date = parse<DefaultDateArgs>({"--input=a", "--date=2026-11-18"});
         expect(date.has_value());
         expect(
@@ -1344,7 +1300,7 @@ int main() {
         );
     };
 
-    "message_phrases"_test = [] {
+    "message_phrases_narrow_and_wide_borrows_view"_test = [] {
         using reopts::BasicParseError;
         using reopts::ParseErrc;
         expect(reopts::message(BasicParseError<char>{ParseErrc::NoArguments}) ==
@@ -1369,7 +1325,6 @@ int main() {
                "missing key/value separator");
         expect(reopts::message(BasicParseError<char>{ParseErrc::MissingParamPrefix}) ==
                "missing parameter prefix");
-        // Wide: phrases widen, the view is borrowed as-is.
         expect(
             reopts::message(
                 reopts::BasicParseError<wchar_t>{ParseErrc::InvalidParam, L"verbose"}) ==
@@ -1400,34 +1355,29 @@ int main() {
         expect(res->mode == L"y");
     };
 
-    "powershell_names"_test = [] {
+    "powershell_names_pascalcase_colon_separator_dash_longs_case_insensitive_with_equals_rejected"_test = [] {
         auto ps = [](std::initializer_list<char const*> a) {
             std::vector<char const*>     storage{a};
             std::span<char const* const> span{storage.data(), storage.size()};
             return reopts::detail::parse_struct<PowerArgs, reopts::PowerShellStyle>(span);
         };
-        // PascalCase names, `:` separator, `-` longs.
         auto res = ps({"-Port:8080", "-Input:a"});
         expect(res.has_value());
         expect(res->port == 8080);
         expect(res->input == "a");
         expect(res->verbose == false);
         expect(res->sync == true);
-        // Case-insensitive matching, spaced values, flags.
         auto folded = ps({"-port", "8080", "-input:a", "-VERBOSE", "-nosync"});
         expect(folded.has_value());
         expect(folded->port == 8080);
         expect(folded->verbose == true);
         expect(folded->sync == false);
-        // `=` is not a separator here: the whole thing is an unknown name.
         auto bad = ps({"-Port=8080", "-Input:a"});
         expect(!bad.has_value());
         expect(bad.error().code == reopts::ParseErrc::InvalidParam);
-        // Unknown names still error.
         auto unknown = ps({"-Foo=1", "-Port:1", "-Input=a"});
         expect(!unknown.has_value());
         expect(unknown.error().code == reopts::ParseErrc::InvalidParam);
-        // Naming is PascalCase.
         expect(
             reopts::PowerShellStyle::convert_identifier_to_cli_case("input_path") ==
             "InputPath");
@@ -1436,21 +1386,18 @@ int main() {
             "InputPath");
     };
 
-    "powershell_subcommand"_test = [] {
-        // Primary names are the PascalCase type names; matching folds case.
+    "powershell_subcommand_pascalcase_primary_names_case_insensitive_dispatch_with_type_alias"_test = [] {
         const char* argv[] = {"tool", "psadd", "-File:x"};
         auto        res = reopts::parse<PowerTool, reopts::PowerShellStyle>(
             std::span<char const* const>{argv, 3});
         expect(res.has_value());
         expect(std::holds_alternative<PsAdd>(res->value.cmd));
         expect(std::get<PsAdd>(res->value.cmd).file == "x");
-        // Case-insensitive dispatch: `PSREMOVE` matches `PsRemove`.
         const char* argv2[] = {"tool", "PSREMOVE", "-File:y"};
         auto        res2 = reopts::parse<PowerTool, reopts::PowerShellStyle>(
             std::span<char const* const>{argv2, 3});
         expect(res2.has_value());
         expect(std::holds_alternative<PsRemove>(res2->value.cmd));
-        // Type-level aliases work too.
         const char* argv3[] = {"tool", "RM", "-File:z"};
         auto        res3 = reopts::parse<PowerTool, reopts::PowerShellStyle>(
             std::span<char const* const>{argv3, 3});
@@ -1496,8 +1443,7 @@ int main() {
         expect(std::string_view{res->rest[1]} == "c");
     };
 
-    "span_cmdline_no_capture"_test = [] {
-        // No argv to borrow from: the remainder stays an error, loudly.
+    "span_cmdline_no_capture_remainder_stays_error"_test = [] {
         auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode=x -- a b"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
@@ -1570,88 +1516,77 @@ int main() {
         expect(res->rest.empty());
     };
 
-    "custom_ulid_direct"_test = [] {
-        auto ok = reopts::parse_value<Ulid>("01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+    "custom_ulid_direct_wrong_alphabet_length_empty_never_reaches_parser_wide_delegates_ascii_buffer"_test = [] {
+        auto ok = reopts::parse_value<UlidStandin>("01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
         expect(ok.has_value());
         expect(ok->text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
-        // Wrong alphabet ('U' is not Crockford) and wrong length.
-        auto bad_alpha = reopts::parse_value<Ulid>("01J9ZQ7K5T3M8P2R6X0W4V6Y8U");
+        auto bad_alpha = reopts::parse_value<UlidStandin>("01J9ZQ7K5T3M8P2R6X0W4V6Y8U");
         expect(!bad_alpha.has_value());
         expect(bad_alpha.error() == reopts::ParseErrc::InvalidFormat);
-        auto bad_len = reopts::parse_value<Ulid>("01J9ZQ");
+        auto bad_len = reopts::parse_value<UlidStandin>("01J9ZQ");
         expect(!bad_len.has_value());
         expect(bad_len.error() == reopts::ParseErrc::InvalidFormat);
-        // Empty never reaches the custom parser (consistent with built-ins).
-        auto empty = reopts::parse_value<Ulid>("");
+        auto empty = reopts::parse_value<UlidStandin>("");
         expect(!empty.has_value());
         expect(empty.error() == reopts::ParseErrc::EmptyValue);
-        // Wide delegates through an ASCII stack buffer, still no heap.
-        auto wok = reopts::parse_value<Ulid, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
+        auto wok = reopts::parse_value<UlidStandin, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
         expect(wok.has_value());
         expect(wok->text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
-        auto wbad = reopts::parse_value<Ulid, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A!");
+        auto wbad = reopts::parse_value<UlidStandin, wchar_t>(L"01J9ZQ7K5T3M8P2R6X0W4V6Y8A!");
         expect(!wbad.has_value());
         expect(wbad.error() == reopts::ParseErrc::InvalidFormat);
     };
 
-    "custom_ulid_member"_test = [] {
-        auto res = parse<UlidArgs>({"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
+    "custom_ulid_member_spaced_lookahead_bad_reports_member_spelling_required"_test = [] {
+        auto res = parse<UlidStandinArgs>({"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
         expect(res.has_value());
         expect(res->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
         expect(res->input == "x");
-        // Spaced value works through the same lookahead as built-ins.
-        auto spaced = parse<UlidArgs>({"--id", "01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
+        auto spaced = parse<UlidStandinArgs>({"--id", "01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"});
         expect(spaced.has_value());
         expect(spaced->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
-        // A bad ULID reports the member spelling, like any InvalidFormat.
-        auto bad = parse<UlidArgs>({"--id=not-a-ulid", "--input=x"});
+        auto bad = parse<UlidStandinArgs>({"--id=not-a-ulid", "--input=x"});
         expect(!bad.has_value());
         expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
         expect(bad.error().argv == "id");
-        // Plain custom members are required, like any other scalar.
-        auto missing = parse<UlidArgs>({"--input=x"});
+        auto missing = parse<UlidStandinArgs>({"--input=x"});
         expect(!missing.has_value());
         expect(missing.error().code == reopts::ParseErrc::MissingRequiredParam);
     };
 
-    "custom_ulid_wrappers"_test = [] {
-        // optional: absent and empty both clear, bad errors.
-        auto absent = parse<OptUlidArgs>({"--input=x"});
+    "custom_ulid_wrappers_optional_clears_vector_accumulates_wide_member"_test = [] {
+        auto absent = parse<OptUlidStandinArgs>({"--input=x"});
         expect(absent.has_value());
         expect(!absent->id.has_value());
-        auto empty = parse<OptUlidArgs>({"--id=", "--input=x"});
+        auto empty = parse<OptUlidStandinArgs>({"--id=", "--input=x"});
         expect(empty.has_value());
         expect(!empty->id.has_value());
-        auto bad = parse<OptUlidArgs>({"--id=xyz", "--input=x"});
+        auto bad = parse<OptUlidStandinArgs>({"--id=xyz", "--input=x"});
         expect(!bad.has_value());
         expect(bad.error().code == reopts::ParseErrc::InvalidFormat);
-        // vector: repeats accumulate, each element validated.
-        auto vec = parse<VecUlidArgs>(
+        auto vec = parse<VecUlidStandinArgs>(
             {"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", "--input=x"}
         );
         expect(vec.has_value());
         expect(vec->id.size() == 2ul);
         expect(vec->id[0].text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
-        // Wide struct member.
         wchar_t const* wargv[] = {L"--id=01J9ZQ7K5T3M8P2R6X0W4V6Y8A", L"--input=x"};
         std::span<wchar_t const* const> span{wargv, 2};
-        auto                            wres = reopts::detail::parse_struct<WUlidArgs>(span);
+        auto                            wres = reopts::detail::parse_struct<WUlidStandinArgs>(span);
         expect(wres.has_value());
         expect(wres->id.text == "01J9ZQ7K5T3M8P2R6X0W4V6Y8A");
         expect(wres->input == L"x");
     };
 
-    "parse_allocates_no_heap"_test = [] {
-        // Stack array, not the vector-based helper: the helper itself allocates.
+    "parse_allocates_no_heap_using_stack_array_with_warmup"_test = [] {
         char const*                  argv[] = {"--input=hello", "--count=42"};
         std::span<char const* const> span{argv, 2};
-        // Warm up one-time static init outside the counting window.
-        auto                         warm = reopts::detail::parse_struct<ViewArgs>(span);
+        auto                         warm = reopts::detail::parse_struct<NonOwningViewArgs>(span);
         expect(warm.has_value());
 
         g_count_allocs = true;
         g_alloc_count  = 0;
-        auto res       = reopts::detail::parse_struct<ViewArgs>(span);
+        auto res       = reopts::detail::parse_struct<NonOwningViewArgs>(span);
         g_count_allocs = false;
 
         expect(res.has_value());
@@ -1660,8 +1595,7 @@ int main() {
         expect(g_alloc_count == 0ul);
     };
 
-    "wide_argv_and_cmdline"_test = [] {
-        // wmain style: wchar_t argv array, same GNU alphabet, ASCII names.
+    "wide_argv_and_cmdline_wmain_style_gnu_ascii_names"_test = [] {
         {
             wchar_t const*             wargv[] = {L"--input-path=data.csv", L"--count=42"};
             std::span<wchar_t const* const> span{wargv, 2};
@@ -1670,7 +1604,6 @@ int main() {
             expect(res->input_path == L"data.csv");
             expect(res->count == 42);
         }
-        // Spaced wide values, including a quoted space (grouping quotes stripped).
         {
             auto res = reopts::detail::parse_cmdline<WServerArgs>(
                 std::wstring_view{L"--input-path \"my data.csv\" --count=7"});
@@ -1678,7 +1611,6 @@ int main() {
             expect(res->input_path == L"my data.csv");
             expect(res->count == 7);
         }
-        // Wide unknown param borrows the offending wide argv.
         {
             wchar_t const*             wargv[] = {L"--input-path=a", L"--bogus=x"};
             std::span<wchar_t const* const> span{wargv, 2};
@@ -1687,7 +1619,6 @@ int main() {
             expect(res.error().code == reopts::ParseErrc::InvalidParam);
             expect(res.error().argv == L"bogus");
         }
-        // Wide presence-only bool flag.
         {
             wchar_t const*                  wargv[] = {L"--sync", L"--input=a"};
             std::span<wchar_t const* const> span{wargv, 2};
@@ -1696,7 +1627,6 @@ int main() {
             expect(res->sync == true);
             expect(res->input == L"a");
         }
-        // Wide negated bool flag.
         {
             wchar_t const*                  wargv[] = {L"--no-sync", L"--input=a"};
             std::span<wchar_t const* const> span{wargv, 2};
@@ -1705,7 +1635,6 @@ int main() {
             expect(res->sync == false);
             expect(res->input == L"a");
         }
-        // Wide repeated option.
         {
             wchar_t const* wargv[] = {L"--include=a", L"--include=b", L"--input=c"};
             std::span<wchar_t const* const> span{wargv, 3};
@@ -1714,7 +1643,6 @@ int main() {
             expect(res->include == std::vector<std::wstring>{L"a", L"b"});
             expect(res->input == L"c");
         }
-        // Wide repeated borrowed views (wmain style).
         {
             wchar_t const* wargv[] = {L"--include=a", L"--include", L"b", L"--input=c"};
             std::span<wchar_t const* const> span{wargv, 4};
@@ -1723,7 +1651,6 @@ int main() {
             expect(res->include == std::vector<std::wstring_view>{L"a", L"b"});
             expect(res->input == L"c");
         }
-        // Wide short flag and spaced short value.
         {
             wchar_t const* wargv[] = {L"-v", L"-o", L"out", L"--input=x"};
             std::span<wchar_t const* const> span{wargv, 4};
@@ -1733,7 +1660,6 @@ int main() {
             expect(res->output == L"out");
             expect(res->input == L"x");
         }
-        // Wide short bundle ending in a value-taker with lookahead.
         {
             wchar_t const* wargv[] = {L"-vo", L"out", L"--input=x"};
             std::span<wchar_t const* const> span{wargv, 3};
@@ -1742,7 +1668,6 @@ int main() {
             expect(res->verbose == true);
             expect(res->output == L"out");
         }
-        // Wide chrono value.
         {
             using namespace std::chrono;
             wchar_t const*                  wargv[] = {L"--date=2026-11-18", L"--input=a"};
@@ -1751,7 +1676,6 @@ int main() {
             expect(res.has_value());
             expect(res->date == sys_days{year_month_day{year{2026}, month{11}, day{18}}});
         }
-        // Wide trailing-args capture.
         {
             wchar_t const* wargv[] = {L"--input=a", L"--", L"x"};
             std::span<wchar_t const* const> span{wargv, 3};
@@ -1763,16 +1687,13 @@ int main() {
         }
     };
 
-    "lookahead_does_not_cross_delimiter"_test = [] {
-        // `--mode -- a`: the trailing `a` must not become the value.
+    "lookahead_does_not_cross_delimiter_attached_value_still_works"_test = [] {
         auto res = parse<TrailArgs>({"--mode", "--", "a"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
-        // Two trailing tokens: still an error, no duplicate consumption.
         auto res2 = parse<TrailArgs>({"--mode", "--", "a", "b"});
         expect(!res2.has_value());
         expect(res2.error().code == reopts::ParseErrc::EmptyValue);
-        // Attached value + delimiter still works, remainder intact.
         auto ok = parse<TrailArgs>({"--mode=x", "--", "a"});
         expect(ok.has_value());
         expect(ok->mode == "x");
@@ -1796,19 +1717,18 @@ int main() {
         expect(res.error().argv == "v");
     };
 
-    "null_prog_is_no_arguments"_test = [] {
+    "null_prog_and_argc_form_are_no_arguments"_test = [] {
         char const* argv[] = {nullptr};
         std::span<char const* const> span{argv, 1};
         auto res = reopts::parse<ServerArgs>(span);
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::NoArguments);
-        // argc form forwards to the same guard.
         auto res2 = reopts::parse<ServerArgs>(1, argv);
         expect(!res2.has_value());
         expect(res2.error().code == reopts::ParseErrc::NoArguments);
     };
 
-    "counter_saturates_at_max"_test = [] {
+    "counter_saturates_at_max_and_one_below_increments"_test = [] {
         CounterArgs a;
         a.verbosity = std::numeric_limits<int>::max();
         auto err =
@@ -1816,7 +1736,6 @@ int main() {
                 &a, std::string_view{}, false);
         expect(!err.has_value());
         expect(a.verbosity == std::numeric_limits<int>::max());
-        // One below max still increments.
         a.verbosity = std::numeric_limits<int>::max() - 1;
         auto err2 =
             reopts::detail::assign_counter<CounterArgs, ^^CounterArgs::verbosity, char>(

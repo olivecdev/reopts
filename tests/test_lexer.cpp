@@ -179,11 +179,11 @@ namespace {
         }
     };
 
-    // PowerShell conventions: single-dash long names (`-NoProfile`), no short
-    // names or clustering, `:` separator, `--` trailing delimiter. The lexer
-    // models one long prefix; the `/` alias and case-insensitivity are the
-    // parser's job; here `/NoProfile` stays positional and case is preserved.
     struct PowerShellStyle {
+        static constexpr bool single_dash_long_names_without_short_names_or_clustering = true;
+        static constexpr bool colon_separator_with_trailing_delimiter = true;
+        static constexpr bool slash_alias_stays_positional_and_case_preserved_for_parser = true;
+
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
@@ -206,12 +206,11 @@ namespace {
         }
     };
 
-    // Limited Taskwarrior surface: bare words (`add`, `modify`), ID filters
-    // (`1`), `+`/`-` tags, and `attribute:value` modifications with no prefix
-    // at all. With no prefixes set, the separator alone tokenizes pairs:
-    // `proj:Home` splits, bare words stay positional for the parser (which
-    // knows the attribute names) to classify later.
     struct TaskwarriorStyle {
+        static constexpr bool bare_words_id_filters_plus_minus_tags_stay_positional = true;
+        static constexpr bool empty_prefix_colon_separator_splits_pairs_for_parser_classification = true;
+        static constexpr bool attribute_value_mods_with_no_prefix_at_all = true;
+
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
@@ -284,7 +283,7 @@ namespace {
         }
         return true;
     }
-} // namespace
+}
 
 int main() {
     using namespace boost::ut;
@@ -315,18 +314,22 @@ int main() {
                 "--name="
         }) == V{Got{K::NamedParam, "name", "", true}}
         );
-        // Empty long name is malformed, even with an inline value.
-        expect(
-            collect<GnuStyle>({
-                "--=foo"
-        }) == V{Got{K::Error, "--=foo", ""}}
-        );
         expect(
             collect<GnuStyle>({
                 "--a=b=c"
         }) == V{Got{K::NamedParam, "a", "b=c", true}}
         );
-        // No cross-argv consumption: value stays a separate token.
+    };
+
+    "long_eq_empty_long_name_malformed_even_with_inline_value"_test = [] {
+        expect(
+            collect<GnuStyle>({
+                "--=foo"
+        }) == V{Got{K::Error, "--=foo", ""}}
+        );
+    };
+
+    "long_eq_no_cross_argv_consumption_value_stays_separate_token"_test = [] {
         expect(
             collect<GnuStyle>({
                 "--name", "foo"
@@ -339,9 +342,7 @@ int main() {
         );
     };
 
-    "long_space_value"_test = [] {
-        // No lookahead consumption: the next argv is always a separate token,
-        // the parser decides whether it is a value.
+    "long_space_value_no_lookahead_next_argv_is_separate_token_parser_decides"_test = [] {
         expect(
             collect<GnuStyle>({
                 "--name", "foo"
@@ -357,18 +358,22 @@ int main() {
                 "--name", "--other"
         }) == V{Got{K::NamedParam, "name", ""}, Got{K::NamedParam, "other", ""}}
         );
-        // Negative numbers stay separate positionals for the parser to claim.
-        expect(
-            collect<GnuStyle>({
-                "--count", "-5"
-        }) == V{Got{K::NamedParam, "count", ""}, Got{K::Positional, "", "-5"}}
-        );
         expect(
             collect<GnuStyle>({
                 "--name", ""
         }) == V{Got{K::NamedParam, "name", ""}, Got{K::Positional, "", ""}}
         );
-        // Dangling value at the end stays a flag-like token.
+    };
+
+    "long_space_value_negative_numbers_stay_separate_positionals_for_parser"_test = [] {
+        expect(
+            collect<GnuStyle>({
+                "--count", "-5"
+        }) == V{Got{K::NamedParam, "count", ""}, Got{K::Positional, "", "-5"}}
+        );
+    };
+
+    "long_space_value_dangling_value_at_end_stays_flag_like_token"_test = [] {
         expect(
             collect<GnuStyle>({
                 "--flag"
@@ -402,7 +407,9 @@ int main() {
                 "-a=b=c"
         }) == V{Got{K::ShortNamedParam, "a", "b=c", true}}
         );
-        // Lone dash is not an option, it is positional.
+    };
+
+    "short_single_lone_dash_is_positional_not_option"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-"
@@ -428,32 +435,39 @@ int main() {
         );
     };
 
-    "clusters"_test = [] {
-        // Bare cluster without a value.
+    "clusters_bare_without_value"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-abc"
         }) == V{Got{K::LikelyClusteredShortParam, "abc", ""}}
         );
-        // Clusters never consume the following argv; the parser claims it.
+    };
+
+    "clusters_never_consume_following_argv_parser_claims_it"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-abc", "val"
         }) == V{Got{K::LikelyClusteredShortParam, "abc", ""}, Got{K::Positional, "", "val"}}
         );
-        // Cluster with an inline `=` value.
+    };
+
+    "clusters_inline_eq_value"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-abc=value"
         }) == V{Got{K::LikelyClusteredShortParam, "abc", "value", true}}
         );
-        // Attached value without `=` is still reported as a cluster.
+    };
+
+    "clusters_attached_value_without_eq_still_reported_as_cluster"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-ofile.txt"
         }) == V{Got{K::LikelyClusteredShortParam, "ofile.txt", ""}}
         );
-        // A following flag is not consumed as the cluster value.
+    };
+
+    "clusters_following_flag_not_consumed_as_cluster_value"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-abc", "--flag"
@@ -494,8 +508,7 @@ int main() {
         );
     };
 
-    "trailing_delimiter"_test = [] {
-        // The delimiter itself is swallowed and poisons the rest.
+    "trailing_delimiter_swallowed_and_poisons_rest"_test = [] {
         expect(collect<GnuStyle>({"--"}) == V{});
         expect(
             collect<GnuStyle>({
@@ -513,13 +526,17 @@ int main() {
                       Got{K::Positional, "", "pos2"},
                   }
         );
-        // A second delimiter after the first is just a positional value.
+    };
+
+    "trailing_delimiter_second_after_first_is_positional_value"_test = [] {
         expect(
             collect<GnuStyle>({
                 "--", "--"
         }) == V{Got{K::Positional, "", "--"}}
         );
-        // Without trailing support `--` is an empty long name, hence an error.
+    };
+
+    "trailing_delimiter_without_support_is_empty_long_name_error"_test = [] {
         expect(
             collect<NoTrailingStyle>({
                 "--", "pos1"
@@ -537,8 +554,7 @@ int main() {
         );
     };
 
-    "no_short_style"_test = [] {
-        // Short-looking argv degrades to positional when short names are disabled.
+    "no_short_style_short_looking_argv_degrades_to_positional_when_disabled"_test = [] {
         expect(
             collect<NoShortStyle>({
                 "-v"
@@ -556,8 +572,7 @@ int main() {
         );
     };
 
-    "no_separator_style"_test = [] {
-        // Without a separator, `=` stays inside the name and nothing splits.
+    "no_separator_style_eq_stays_inside_name_nothing_splits_without_separator"_test = [] {
         expect(
             collect<NoSepStyle>({
                 "--name=foo"
@@ -613,11 +628,10 @@ int main() {
         );
     };
 
-    "powershell_long"_test = [] {
+    "powershell_long_single_dash_names_no_shorts_v_is_long_not_cluster"_test = [] {
         static_assert(!PowerShellStyle::lexer_config<char>().allow_short_names());
         static_assert(!PowerShellStyle::lexer_config<char>().allow_short_clustering());
         static_assert(PowerShellStyle::lexer_config<char>().allow_trailing_args());
-        // Single-dash long names; no shorts, so `-v` is a long name, not a cluster.
         expect(
             collect<PowerShellStyle>({
                 "-NoProfile"
@@ -633,13 +647,17 @@ int main() {
                 "-abc"
         }) == V{Got{K::NamedParam, "abc", ""}}
         );
-        // Case is preserved by the lexer; folding is the parser's job.
+    };
+
+    "powershell_long_case_preserved_folding_is_parser_job"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-NOPROFILE"
         }) == V{Got{K::NamedParam, "NOPROFILE", ""}}
         );
-        // No cross-argv consumption: spaced values stay separate positionals.
+    };
+
+    "powershell_long_no_cross_argv_consumption_spaced_values_stay_positionals"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-Command", "Get-Date"
@@ -657,8 +675,7 @@ int main() {
         );
     };
 
-    "powershell_separator"_test = [] {
-        // `:` attaches the value; only the first one splits.
+    "powershell_separator_colon_attaches_value_only_first_splits"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-ForegroundColor:Red"
@@ -674,7 +691,9 @@ int main() {
                 "-ab:cd"
         }) == V{Got{K::NamedParam, "ab", "cd", true}}
         );
-        // Explicit-empty vs missing, as with `=`.
+    };
+
+    "powershell_separator_explicit_empty_vs_missing_like_eq"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-Name:"
@@ -685,7 +704,9 @@ int main() {
                 "-Name"
         }) == V{Got{K::NamedParam, "Name", "", false}}
         );
-        // `=` is literal here, not a separator.
+    };
+
+    "powershell_separator_eq_is_literal_not_separator"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-a=b"
@@ -710,8 +731,7 @@ int main() {
         );
     };
 
-    "powershell_misc"_test = [] {
-        // Lone `-` and empty names are errors, like in the GNU style.
+    "powershell_misc_lone_dash_and_empty_names_are_errors_like_gnu"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-"
@@ -722,13 +742,17 @@ int main() {
                 "-:foo"
         }) == V{Got{K::Error, "-:foo", ""}}
         );
-        // The `/` alias is out of scope for the single-prefix lexer: positional.
+    };
+
+    "powershell_misc_slash_alias_out_of_scope_single_prefix_stays_positional"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "/NoProfile"
         }) == V{Got{K::Positional, "", "/NoProfile"}}
         );
-        // Numbers (including negative) stay positional; partial numbers are names.
+    };
+
+    "powershell_misc_numbers_stay_positional_partial_numbers_are_names"_test = [] {
         expect(
             collect<PowerShellStyle>({
                 "-3"
@@ -756,11 +780,10 @@ int main() {
         );
     };
 
-    "taskwarrior_words"_test = [] {
+    "taskwarrior_words_commands_ids_tags_are_bare_positionals_no_prefixes"_test = [] {
         static_assert(!TaskwarriorStyle::lexer_config<char>().allow_short_names());
         static_assert(!TaskwarriorStyle::lexer_config<char>().allow_short_clustering());
         static_assert(TaskwarriorStyle::lexer_config<char>().allow_trailing_args());
-        // Commands, IDs, and tags are all bare positionals: no prefixes enabled.
         expect(
             collect<TaskwarriorStyle>({
                 "add"
@@ -781,7 +804,9 @@ int main() {
                 "-home"
         }) == V{Got{K::Positional, "", "-home"}}
         );
-        // Signs are literal here, not prefixes; numbers stay positional too.
+    };
+
+    "taskwarrior_words_signs_literal_not_prefixes_numbers_stay_positional"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "-3"
@@ -799,8 +824,7 @@ int main() {
         );
     };
 
-    "taskwarrior_colon_split"_test = [] {
-        // No prefixes set: the separator alone tokenizes bare pairs.
+    "taskwarrior_colon_split_no_prefixes_separator_alone_tokenizes_bare_pairs"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "proj:Home"
@@ -811,19 +835,25 @@ int main() {
                 "tag:urgent"
         }) == V{Got{K::NamedParam, "tag", "urgent", true}}
         );
-        // Only the first separator splits.
+    };
+
+    "taskwarrior_colon_split_only_first_separator_splits"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "a:b:c"
         }) == V{Got{K::NamedParam, "a", "b:c", true}}
         );
-        // Explicit-empty value, like `--name=`.
+    };
+
+    "taskwarrior_colon_split_explicit_empty_value_like_name_eq"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "proj:"
         }) == V{Got{K::NamedParam, "proj", "", true}}
         );
-        // Empty names are errors, like `--=foo`.
+    };
+
+    "taskwarrior_colon_split_empty_names_are_errors_like_long_eq"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 ":Home"
@@ -834,7 +864,9 @@ int main() {
                 ":"
         }) == V{Got{K::Error, ":", ""}}
         );
-        // Quoting is the shell's job: spaces arrive inside one argv element.
+    };
+
+    "taskwarrior_colon_split_spaces_arrive_inside_one_argv_shell_quoting_job"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "description:Fix the bug"
@@ -856,8 +888,7 @@ int main() {
         );
     };
 
-    "taskwarrior_mixed"_test = [] {
-        // `task 1 modify proj:Home +urgent`: filter, command, modification, tag.
+    "taskwarrior_mixed_filter_command_modification_tag_sequence"_test = [] {
         expect(
             collect<TaskwarriorStyle>({
                 "1", "modify", "proj:Home", "+urgent"
@@ -874,8 +905,7 @@ int main() {
         ));
     };
 
-    "numbers_strict"_test = [] {
-        // Partial numbers must not count as numbers: the whole argv must parse.
+    "numbers_strict_partial_numbers_must_not_count_whole_argv_must_parse"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-42abc"
@@ -886,7 +916,9 @@ int main() {
                 "-1.5x"
         }) == V{Got{K::LikelyClusteredShortParam, "1.5x", ""}}
         );
-        // Full numbers stay positional.
+    };
+
+    "numbers_strict_full_numbers_stay_positional"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-3"
@@ -899,8 +931,7 @@ int main() {
         );
     };
 
-    "empty_long_prefix"_test = [] {
-        // Disabled long prefix means no long options: plain words are positional.
+    "empty_long_prefix_disabled_means_no_long_options_plain_words_positional"_test = [] {
         expect(
             collect<EmptyLongStyle>({
                 "foo"
@@ -918,8 +949,7 @@ int main() {
         );
     };
 
-    "explicit_empty_vs_missing"_test = [] {
-        // `=` present (even with empty value) sets has_value; bare name does not.
+    "explicit_empty_vs_missing_eq_present_sets_has_value_bare_name_does_not"_test = [] {
         expect(
             collect<GnuStyle>({
                 "--name="
@@ -947,9 +977,7 @@ int main() {
         );
     };
 
-    "clustering_invariant"_test = [] {
-        // With a short prefix enabled, clustering is always on (prefixes differ
-        // by static_assert), so multi-char shorts are clusters, never errors.
+    "clustering_invariant_short_prefix_enabled_means_clustering_on_multi_char_shorts_are_clusters"_test = [] {
         static_assert(GnuStyle::lexer_config<char>().allow_short_clustering());
         static_assert(SlashStyle::lexer_config<char>().allow_short_clustering());
         static_assert(NoSepStyle::lexer_config<char>().allow_short_clustering());
@@ -958,7 +986,9 @@ int main() {
                 "-abc"
         }) == V{Got{K::LikelyClusteredShortParam, "abc", ""}}
         );
-        // Malformed short with empty name before `=` is an error holding argv.
+    };
+
+    "clustering_invariant_malformed_short_empty_name_before_eq_is_error_holding_argv"_test = [] {
         expect(
             collect<GnuStyle>({
                 "-=foo"
@@ -966,8 +996,7 @@ int main() {
         );
     };
 
-    "no_overrun_at_end"_test = [] {
-        // Single trailing option terminates cleanly at end-of-range.
+    "no_overrun_at_end_single_trailing_option_terminates_cleanly_at_end_of_range"_test = [] {
         {
             char const*             argv[] = {"--flag"};
             reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
@@ -981,7 +1010,9 @@ int main() {
             reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
             expect(std::ranges::distance(lexer) == 1);
         }
-        // Swallowed delimiter at end yields no tokens, not a dangling token.
+    };
+
+    "no_overrun_at_end_swallowed_delimiter_at_end_yields_no_tokens_not_dangling"_test = [] {
         expect(collect<GnuStyle>({"--"}) == V{});
         expect(
             collect<GnuStyle>({
@@ -1019,14 +1050,15 @@ int main() {
         expect(!err.has_value);
     };
 
-    "iterator_semantics"_test = [] {
-        // Empty range: begin == end.
+    "iterator_semantics_empty_range_begin_eq_end"_test = [] {
         {
             std::span<char const* const> empty;
             reopts::detail::BasicLexer<char>      lexer{empty, GnuStyle::lexer_config<char>()};
             expect(lexer.begin() == std::default_sentinel);
         }
-        // Single-pass: dereference, arrow, pre- and post-increment.
+    };
+
+    "iterator_semantics_single_pass_dereference_arrow_pre_and_post_increment"_test = [] {
         {
             char const*             argv[] = {"--name=foo", "pos"};
             reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
@@ -1042,7 +1074,9 @@ int main() {
             ++it;
             expect(it == std::default_sentinel);
         }
-        // No lookahead: two argv always yield two tokens, the parser joins them.
+    };
+
+    "iterator_semantics_no_lookahead_two_argv_yield_two_tokens_parser_joins"_test = [] {
         {
             char const*             argv[] = {"--name", "foo"};
             reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
@@ -1057,7 +1091,9 @@ int main() {
             ++it;
             expect(it == std::default_sentinel);
         }
-        // Range-for is repeatable: a fresh begin() re-lexes from scratch.
+    };
+
+    "iterator_semantics_range_for_repeatable_fresh_begin_relexes_from_scratch"_test = [] {
         {
             char const*             argv[] = {"-abc", "--flag"};
             reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
@@ -1073,21 +1109,19 @@ int main() {
             expect(n1 == 2ul);
             expect(n2 == 2ul);
         }
-        // Zero-copy: names and values point into the argv storage.
+    };
+
+    "iterator_semantics_zero_copy_names_and_values_point_into_argv_storage"_test = [] {
         {
             std::vector<char const*> argv{"--name=foo", "-v", "pos"};
             expect(tokens_alias_argv(argv, collect<GnuStyle>({"--name=foo", "-v", "pos"})));
         }
     };
 
-    "wide_and_cmdline"_test = [] {
-        using reopts::detail::BasicCmdlineLexer;
+    "wide_and_cmdline_wargv_span_path_wmain_zero_copy_same_rules_as_narrow"_test = [] {
         using reopts::detail::BasicLexer;
-        using reopts::detail::BasicWinArgvView;
-        using reopts::detail::WToken;
         using WC = wchar_t;
 
-        // wargv span path (wmain style): zero-copy, same rules as narrow.
         {
             wchar_t const*                 wargv[] = {L"--name=foo", L"-v", L"pos", L"--", L"-weird"};
             BasicLexer<WC>                 lexer{std::span(wargv), GnuStyle::lexer_config<WC>()};
@@ -1100,7 +1134,11 @@ int main() {
             expect(n == 4ul);
             expect(names[0] == L"name");
         }
-        // Raw splitter view: no vector, no allocation.
+    };
+
+    "wide_and_cmdline_raw_splitter_view_no_vector_no_allocation"_test = [] {
+        using reopts::detail::BasicWinArgvView;
+
         {
             BasicWinArgvView<wchar_t>        view{std::wstring_view{L"--a=1 \"b c\" d"}};
             std::vector<std::wstring_view> parts;
@@ -1109,7 +1147,12 @@ int main() {
             }
             expect(parts == std::vector<std::wstring_view>{L"--a=1", L"b c", L"d"});
         }
-        // Raw cmdline lexer: split + classify in one pass, reuses rules.
+    };
+
+    "wide_and_cmdline_raw_cmdline_lexer_split_classify_in_one_pass"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::WToken;
+
         {
             BasicCmdlineLexer<wchar_t> lexer{
                 std::wstring_view{L"--name=foo \"b c\""}, GnuStyle::lexer_config<wchar_t>()};
@@ -1121,7 +1164,9 @@ int main() {
             expect(it->kind == WToken::Kind::Positional);
             expect(it->value == L"b c");
         }
-        // Narrow raw path works too.
+    };
+
+    "wide_and_cmdline_narrow_raw_path_works_too"_test = [] {
         {
             reopts::detail::CmdlineLexer lexer{
                 std::string_view{"--name=foo bar"}, GnuStyle::lexer_config<char>()};
@@ -1129,7 +1174,7 @@ int main() {
         }
     };
 
-    "ranges_concepts"_test = [] {
+    "ranges_concepts_generic_algorithms_work_over_single_pass_range"_test = [] {
         static_assert(reopts::CliStyle<GnuStyle, char>);
         static_assert(std::input_or_output_iterator<reopts::detail::BasicLexer<char>::iterator>);
         static_assert(
@@ -1138,13 +1183,12 @@ int main() {
         static_assert(std::ranges::input_range<reopts::detail::BasicLexer<char>>);
         static_assert(!std::ranges::forward_range<reopts::detail::BasicLexer<char>>);
 
-        // Generic algorithms work over the single-pass range.
         char const*             argv[] = {"--a=1", "--b=2"};
         reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
         expect(std::ranges::distance(lexer) == 2);
     };
 
-    "cmdline_dequote"_test = [] {
+    "cmdline_dequote_attached_value_with_spaces_quotes_removed_space_kept"_test = [] {
         using reopts::detail::BasicCmdlineLexer;
         using reopts::detail::BasicWinArgvView;
         auto split = [](std::string_view cmd) {
@@ -1154,13 +1198,37 @@ int main() {
             }
             return out;
         };
-        // Attached value with spaces: quotes removed, space kept.
         expect(split("--opt=\"a b\"") == std::vector<std::string>{"--opt=a b"});
-        // Mid-token quotes merge: no delimiter inside quotes.
+    };
+
+    "cmdline_dequote_mid_token_quotes_merge_no_delimiter_inside_quotes"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
         expect(split("a\"b c\"d") == std::vector<std::string>{"ab cd"});
-        // Escaped quote: odd backslashes yield a literal quote.
+    };
+
+    "cmdline_dequote_escaped_quote_odd_backslashes_yield_literal_quote"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
         expect(split("a\\\"b") == std::vector<std::string>{"a\"b"});
-        // Empty quoted arg is one empty token, not zero tokens.
+    };
+
+    "cmdline_dequote_empty_quoted_arg_is_one_empty_token_not_zero"_test = [] {
+        using reopts::detail::BasicWinArgvView;
         {
             std::vector<std::string> parts;
             for (auto p : BasicWinArgvView<char>{"\"\""}) {
@@ -1169,14 +1237,50 @@ int main() {
             expect(parts.size() == 1ul);
             expect(parts[0].empty());
         }
-        // Unterminated quote is treated as closed at the end.
+    };
+
+    "cmdline_dequote_unterminated_quote_treated_as_closed_at_end"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
         expect(split("\"abc") == std::vector<std::string>{"abc"});
         expect(split("--opt=\"abc") == std::vector<std::string>{"--opt=abc"});
-        // Doubled quotes inside quotes are a literal quote.
+    };
+
+    "cmdline_dequote_doubled_quotes_inside_quotes_are_literal_quote"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
         expect(split("\"a\"\"b\"") == std::vector<std::string>{"a\"b"});
-        // Backslash runs: 2n collapse, 2n+1 escapes the quote.
+    };
+
+    "cmdline_dequote_backslash_runs_collapse_and_escape_quote"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
+        auto split = [](std::string_view cmd) {
+            std::vector<std::string> out;
+            for (auto p : BasicWinArgvView<char>{cmd}) {
+                out.emplace_back(p);
+            }
+            return out;
+        };
         expect(split("a\\\\b") == std::vector<std::string>{"a\\\\b"});
-        // Classification sees the dequoted text.
+    };
+
+    "cmdline_dequote_classification_sees_dequoted_text"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
         {
             BasicCmdlineLexer<char> lexer{
                 std::string_view{"--opt=\"a b\""}, GnuStyle::lexer_config<char>()};
@@ -1195,7 +1299,10 @@ int main() {
             expect(it->kind == K::Positional);
             expect(it->value == std::string_view{"ab cd"});
         }
-        // Quoted trailing delimiter still delimits (argv parity).
+    };
+
+    "cmdline_dequote_quoted_trailing_delimiter_still_delimits_argv_parity"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
         {
             BasicCmdlineLexer<char> lexer{
                 std::string_view{"-- \"--\" a"}, GnuStyle::lexer_config<char>()};
@@ -1208,7 +1315,10 @@ int main() {
             expect(it->kind == K::Positional);
             expect(it->value == std::string_view{"a"});
         }
-        // Iterator copies keep dequoted views valid (parser lookahead).
+    };
+
+    "cmdline_dequote_iterator_copies_keep_dequoted_views_valid_for_lookahead"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
         {
             BasicCmdlineLexer<char> lexer{
                 std::string_view{"--opt=\"a b\" --flag"}, GnuStyle::lexer_config<char>()};
@@ -1221,7 +1331,11 @@ int main() {
             expect(it->kind == K::NamedParam);
             expect(it->name == std::string_view{"flag"});
         }
-        // Overlong quoted tokens are explicit errors, not truncation.
+    };
+
+    "cmdline_dequote_overlong_quoted_tokens_are_explicit_errors_not_truncation"_test = [] {
+        using reopts::detail::BasicCmdlineLexer;
+        using reopts::detail::BasicWinArgvView;
         {
             std::string big = "\"" + std::string(2000, 'a') + "\"";
             BasicWinArgvView<char> view{std::string_view{big}};
@@ -1236,8 +1350,7 @@ int main() {
         }
     };
 
-    "plus_and_digit_policy"_test = [] {
-        // `+42` stays a positional number (never a cluster), like `-5`.
+    "plus_and_digit_policy_plus_42_stays_positional_number_never_cluster_like_minus_5"_test = [] {
         expect(
             collect<GnuStyle>({
                 "+42"

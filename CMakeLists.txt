@@ -12,7 +12,6 @@
 #   SPDX-FileCopyrightText: 2026 Carlos Nihelton <cn@olivec.dev>
 #   SPDX-License-Identifier: Apache-2.0
 #
-# CMakeLists.txt optimized for a single-header-only-library project.
 cmake_minimum_required(VERSION 3.30)
 project(reopts VERSION 0.0.1
     DESCRIPTION "C++26 static-reflection command line parser"
@@ -39,21 +38,14 @@ target_sources(reopts INTERFACE
 )
 target_compile_features(reopts INTERFACE cxx_std_26)
 
-# P2996 reflection for consumers: the headers need `-freflection`
-# to parse, so propagate it automatically — `find_package` consumers
-# never pass it by hand. A plain option under a configure-time
-# compiler check, not a genex: the CPS `install(PACKAGE_INFO)` export
-# cannot represent generator expressions, and any toolchain able to
-# consume the library is GCC 16+ (reflection is a hard requirement —
-# other compilers fail at the headers regardless). The configure-time
-# FATAL_ERROR below stays as backstop for direct configures on
-# toolchains without reflection.
+# P2996 reflection for consumers: the headers need `-freflection` to parse.
+# Full rationale lives in docs/packaging.md; the configure-time FATAL_ERROR
+# below stays as backstop for direct configures on reflection-less toolchains.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
     target_compile_options(reopts INTERFACE -freflection)
 endif()
 
-# Private warning set for our own targets (tests, fuzz harnesses) — never
-# linked to the INTERFACE target, so consumers are unaffected.
+# Private warning set for our own targets (tests, fuzz harnesses).
 add_library(reopts_dev_warnings INTERFACE)
 target_compile_options(reopts_dev_warnings INTERFACE
     $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wall;-Wextra>
@@ -76,8 +68,8 @@ install(EXPORT reoptsTargets
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/reopts
 )
 
-# Version file so `find_package(reopts <version> CONFIG)` resolves.
-# Header-only: ARCH_INDEPENDENT is correct (and avoids multiarch mismatch).
+# Version file for `find_package(reopts <version> CONFIG)` (header-only:
+# ARCH_INDEPENDENT avoids multiarch mismatch).
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
@@ -88,13 +80,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/reopts
 )
 
-# CPS package export (Common Package Specification): describes the installed
-# target so non-CMake consumers — and CMake >= 4.3 `find_package` — can read
-# the package without evaluating CMake script. `install(PACKAGE_INFO)` is
-# new in CMake 4.3, so this is guarded: older CMake still gets the classic
-# `reoptsConfig.cmake` above. The package name matches `PROJECT_NAME`, so
-# version/description metadata is inherited from `project()`; targets import
-# as `reopts::reopts`, same as the CMake-script export.
+# CPS package export; see docs/packaging.md for the dual-export rationale.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
     install(PACKAGE_INFO reopts
         EXPORT reoptsTargets
@@ -105,9 +91,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
     )
 endif()
 
-# The engine is P2996 throughout: without reflection the test TUs fail
-# with pages of template errors (Clang rejects even the `-freflection`
-# flag outright). Fail here, in one sentence, instead.
+# Tests need reflection; fail here in one sentence instead of pages of errors.
 if(REOPTS_BUILD_TESTS)
     if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
             CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16))

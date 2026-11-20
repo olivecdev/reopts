@@ -1,6 +1,3 @@
-// Fuzz harness: BasicLexer over argv spans (char + wchar_t).
-// Invariants: crash-freedom, token<=argv count, source aliasing,
-// has_value => separator present, deterministic re-lex, narrow/wide Kind parity.
 #include <cstdint>
 #include <cstdio>
 #include <span>
@@ -29,81 +26,77 @@ void check_span_lexer(
         ptrs.push_back(s.c_str());
     }
     std::span<Char const* const> span{ptrs.data(), ptrs.size()};
-    Lexer                        lexer{span, cfg};
+    Lexer lexer{span, cfg};
 
-    std::size_t n = 0;
+    auto token_aliases_argv_element = [&](auto token_text) {
+        if (token_text.empty()) {
+            return true;
+        }
+        for (auto const& arg : storage) {
+            std::basic_string_view<Char> view{arg.data(), arg.size()};
+            if (!view.empty() && token_text.data() >= view.data() &&
+                token_text.data() + token_text.size() <= view.data() + view.size()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto separator_present_in_argv = [&] {
+        for (auto const& arg : storage) {
+            if (arg.find(cfg.param_value_separator) != std::basic_string<Char>::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    std::size_t token_count = 0;
     for (auto const& tok : lexer) {
-        // Aliasing: non-empty name/value must point into some argv element.
-        for (auto sv : {tok.name, tok.value}) {
-            if (sv.empty()) {
-                continue;
-            }
-            bool found = false;
-            for (auto const& arg : storage) {
-                std::basic_string_view<Char> view{arg.data(), arg.size()};
-                if (!view.empty() && sv.data() >= view.data() &&
-                    sv.data() + sv.size() <= view.data() + view.size()) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
+        for (auto token_text : {tok.name, tok.value}) {
+            if (!token_aliases_argv_element(token_text)) {
                 fail("token does not alias argv");
             }
         }
         if (tok.has_value) {
-            // An attached value implies the separator char occurs in the raw
-            // element the token was classified from. We check loosely: some
-            // argv contains the separator (tight check would need raw access).
-            bool any_sep = false;
-            for (auto const& arg : storage) {
-                if (arg.find(cfg.param_value_separator) != std::basic_string<Char>::npos) {
-                    any_sep = true;
-                    break;
-                }
-            }
-            if (!any_sep && cfg.param_value_separator != Char{}) {
+            if (!separator_present_in_argv() && cfg.param_value_separator != Char{}) {
                 fail("has_value without separator in argv");
             }
         }
-        if (++n > storage.size()) {
+        if (++token_count > storage.size()) {
             fail("more tokens than argv elements");
         }
     }
-    // Determinism: re-lex yields the same Kind sequence.
-    std::vector<int> k1, k2;
-    for (auto const& tok : lexer) {
-        k1.push_back(static_cast<int>(tok.kind));
-    }
-    for (auto const& tok : lexer) {
-        k2.push_back(static_cast<int>(tok.kind));
-    }
-    if (k1 != k2) {
+    auto collect_kinds = [&] {
+        std::vector<int> kinds;
+        for (auto const& tok : lexer) {
+            kinds.push_back(static_cast<int>(tok.kind));
+        }
+        return kinds;
+    };
+    std::vector<int> first_kinds = collect_kinds();
+    std::vector<int> second_kinds = collect_kinds();
+    if (first_kinds != second_kinds) {
         fail("non-deterministic re-lex");
     }
 }
 
-} // namespace
+}
 
 extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long size) {
-    // Shape bytes into argv: split on NUL, cap 64 args / 512B each (smoke bounds).
     std::vector<std::string> storage;
-    std::string              cur;
+    std::string current_arg;
     for (unsigned long i = 0; i < size && storage.size() < 64; ++i) {
         if (data[i] == 0) {
-            storage.push_back(cur);
-            cur.clear();
+            storage.push_back(current_arg);
+            current_arg.clear();
         } else {
-            if (cur.size() < 512) {
-                cur.push_back(static_cast<char>(data[i]));
+            if (current_arg.size() < 512) {
+                current_arg.push_back(static_cast<char>(data[i]));
             }
         }
     }
-    storage.push_back(cur);
+    storage.push_back(current_arg);
 
-    // Alphabets under test: the bundled styles plus shapes custom styles
-    // take (long-only, no separator, bare key/value). The lexer is
-    // style-generic; every config must uphold the same invariants.
     reopts::LexerConfig gnu{
         .long_prefix = "--",
         .short_prefix = '-',
@@ -139,7 +132,6 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
         check_span_lexer<char>(storage, cfg);
     }
 
-    // Wide parity: widen ASCII storage, require identical Kind sequences.
     std::vector<std::wstring> wstorage;
     wstorage.reserve(storage.size());
     for (auto const& s : storage) {
@@ -180,9 +172,8 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
         check_span_lexer<wchar_t>(wstorage, cfg);
     }
 
-    // Narrow/wide Kind-sequence agreement, per alphabet.
     for (std::size_t c = 0; c < 5; ++c) {
-        std::vector<int> kn, kw;
+        std::vector<int> narrow_kinds, wide_kinds;
         {
             std::vector<char const*> ptrs;
             for (auto const& s : storage) {
@@ -190,7 +181,7 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
             }
             reopts::detail::BasicLexer<char> lx{{ptrs.data(), ptrs.size()}, cfgs[c]};
             for (auto const& t : lx) {
-                kn.push_back(static_cast<int>(t.kind));
+                narrow_kinds.push_back(static_cast<int>(t.kind));
             }
         }
         {
@@ -200,10 +191,10 @@ extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long s
             }
             reopts::detail::BasicLexer<wchar_t> lx{{ptrs.data(), ptrs.size()}, wcfgs[c]};
             for (auto const& t : lx) {
-                kw.push_back(static_cast<int>(t.kind));
+                wide_kinds.push_back(static_cast<int>(t.kind));
             }
         }
-        if (kn != kw) {
+        if (narrow_kinds != wide_kinds) {
             fail("narrow/wide kind divergence");
         }
     }

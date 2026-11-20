@@ -1,4 +1,3 @@
-// TU 1 of the two-TU ODR proof: parses the shared schema.
 #include "odr_args.hpp"
 
 namespace reopts_odr {
@@ -6,4 +5,4 @@ namespace reopts_odr {
     parse_in_a(std::span<char const* const> args) {
         return reopts::parse<OdrArgs>(args);
     }
-} // namespace reopts_odr
+}

@@ -1,14 +1,4 @@
-# Two fuzzer families, split by compiler (reflection is GCC-only,
-# libFuzzer is Clang-only):
-# - Clang: libFuzzer tiers (lexer / chunk-words / raw-cmdline / style).
-# - GNU (+ -freflection): the full-engine tier (fuzz_parse), paired with
-#   AFL++ for coverage (afl-g++-fast). Plain g++ still builds it with the
-#   sanitizers, just without feedback.
-# Harness inputs are the committed seed corpus plus whatever the fuzzer
-# writes back (git-ignored).
-#
-# Engine usage: afl-fuzz -i ../fuzz/corpus/engine -o out -m none -t 2000+ -- ./fuzz_parse
-# with ASAN_OPTIONS=abort_on_error=1:detect_leaks=0:symbolize=0.
+# Fuzzer tiers, invariants, and usage live in docs/fuzzing.md.
 option(REOPTS_FUZZ_ENGINE "Build the full-engine harness (needs GCC -freflection; pairs with AFL++)" OFF)
 
 if(REOPTS_FUZZ_ENGINE)

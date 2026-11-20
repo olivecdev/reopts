@@ -55,3 +55,49 @@ jobs:
 
       - name: Test
         run: ctest --preset default
+
+  asan:
+    runs-on: ubuntu-latest
+    container: gcc:16.2
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: apt-get update && apt-get install -y --no-install-recommends cmake make git curl ca-certificates
+
+      - name: Install Boost.UT 2.3.1
+        run: |
+          set -eu
+          mkdir -p /usr/local/include/boost /usr/local/lib/cmake/ut
+          curl -sL --retry 3 -o /usr/local/include/boost/ut.hpp \
+            https://raw.githubusercontent.com/boost-ext/ut/v2.3.1/include/boost/ut.hpp
+          echo '5be9e228ba9055917e5c98a042858ae624ca9285e985b8297bd3ac2e2e49967d  /usr/local/include/boost/ut.hpp' | sha256sum -c -
+          cat > /usr/local/lib/cmake/ut/utConfig.cmake <<'EOF'
+          # Minimal config mirroring the nixpkgs ut package layout: resolves
+          # <prefix>/include relative to this file (lib/cmake/ut/).
+          cmake_policy(PUSH)
+          cmake_policy(VERSION 3.0...3.28)
+          get_filename_component(_IMPORT_PREFIX "${CMAKE_CURRENT_LIST_FILE}" PATH)
+          get_filename_component(_IMPORT_PREFIX "${_IMPORT_PREFIX}" PATH)
+          get_filename_component(_IMPORT_PREFIX "${_IMPORT_PREFIX}" PATH)
+          get_filename_component(_IMPORT_PREFIX "${_IMPORT_PREFIX}" PATH)
+          if(NOT TARGET Boost::ut)
+            add_library(Boost::ut INTERFACE IMPORTED)
+            set_target_properties(Boost::ut PROPERTIES
+              INTERFACE_COMPILE_DEFINITIONS "BOOST_UT_DISABLE_MODULE"
+              INTERFACE_COMPILE_FEATURES "cxx_std_20"
+              INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include")
+          endif()
+          cmake_policy(POP)
+          EOF
+
+      - name: Configure with sanitizers
+        run: cmake --preset default -DREOPTS_WERROR=ON -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build --preset default
+
+      - name: Test
+        run: ctest --preset default

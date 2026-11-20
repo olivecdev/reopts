@@ -1,6 +1,3 @@
-// Fuzz harness: ChunkWordsView (char + wchar_t).
-// Invariants: termination, non-empty words, source aliasing, multipass
-// equality, narrow/wide agreement on ASCII.
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -18,72 +15,77 @@ namespace {
 }
 
 template <typename Char>
-void check_view(std::basic_string_view<Char> id) {
+void check_chunk_words_invariants(std::basic_string_view<Char> source) {
     using View = reopts::detail::BasicChunkWordsView<Char>;
-    View view{id};
-    // Termination bound + aliasing + non-empty.
-    std::size_t n = 0;
-    for (auto w : view) {
-        if (w.empty()) {
-            fail("empty word");
+    View view{source};
+    auto words_terminate_alias_and_stay_nonempty = [&] {
+        std::size_t word_count = 0;
+        for (auto w : view) {
+            if (w.empty()) {
+                fail("empty word");
+            }
+            if (w.data() < source.data() || w.data() + w.size() > source.data() + source.size()) {
+                fail("word does not alias source");
+            }
+            if (++word_count > source.size() + 1) {
+                fail("no termination");
+            }
         }
-        if (w.data() < id.data() || w.data() + w.size() > id.data() + id.size()) {
-            fail("word does not alias source");
+    };
+    words_terminate_alias_and_stay_nonempty();
+    auto multipass_iterators_stay_equal = [&] {
+        auto first_pass = view.begin();
+        auto second_pass = view.begin();
+        for (;;) {
+            bool first_ended = (first_pass == view.end());
+            bool second_ended = (second_pass == view.end());
+            if (first_ended != second_ended) {
+                fail("multipass end mismatch");
+            }
+            if (first_ended) {
+                break;
+            }
+            if (*first_pass != *second_pass) {
+                fail("multipass value mismatch");
+            }
+            ++first_pass;
+            ++second_pass;
         }
-        if (++n > id.size() + 1) {
-            fail("no termination");
+    };
+    multipass_iterators_stay_equal();
+    auto post_increment_stays_coherent = [&] {
+        auto it = view.begin();
+        if (it != view.end()) {
+            auto previous = it++;
+            (void)previous;
         }
-    }
-    // Multipass: two begins stay equal through lockstep increments.
-    auto a = view.begin();
-    auto b = view.begin();
-    for (;;) {
-        bool ea = (a == view.end());
-        bool eb = (b == view.end());
-        if (ea != eb) {
-            fail("multipass end mismatch");
-        }
-        if (ea) {
-            break;
-        }
-        if (*a != *b) {
-            fail("multipass value mismatch");
-        }
-        ++a;
-        ++b;
-    }
-    // Post-increment coherence.
-    auto it = view.begin();
-    if (it != view.end()) {
-        auto old = it++;
-        (void)old;
-    }
+    };
+    post_increment_stays_coherent();
 }
 
-} // namespace
+}
 
 extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long size) {
     if (size > 512) {
         size = 512;
     }
-    std::string_view id{reinterpret_cast<char const*>(data), size};
-    check_view<char>(id);
-    // Widen ASCII bytes to wchar_t and require the same word count.
-    std::vector<wchar_t> wbuf(size);
+    std::string_view source{reinterpret_cast<char const*>(data), size};
+    check_chunk_words_invariants<char>(source);
+    std::vector<wchar_t> wide_buf(size);
     for (unsigned long i = 0; i < size; ++i) {
-        wbuf[i] = static_cast<wchar_t>(data[i]);
+        wide_buf[i] = static_cast<wchar_t>(data[i]);
     }
-    std::wstring_view wid{wbuf.data(), size};
-    std::size_t       nn = 0, nw = 0;
-    for ([[maybe_unused]] auto w : reopts::detail::BasicChunkWordsView<char>{id}) {
-        ++nn;
+    std::wstring_view wide_source{wide_buf.data(), size};
+    std::size_t narrow_word_count = 0, wide_word_count = 0;
+    for ([[maybe_unused]] auto w : reopts::detail::BasicChunkWordsView<char>{source}) {
+        ++narrow_word_count;
     }
-    for ([[maybe_unused]] auto w : reopts::detail::BasicChunkWordsView<wchar_t>{wid}) {
-        ++nw;
+    for ([[maybe_unused]] auto w : reopts::detail::BasicChunkWordsView<wchar_t>{wide_source}) {
+        ++wide_word_count;
     }
-    if (nn != nw) {
+    if (narrow_word_count != wide_word_count) {
         fail("narrow/wide word-count divergence");
     }
-    check_view<wchar_t>(wid);
+    check_chunk_words_invariants<wchar_t>(wide_source);
     return 0;
 }

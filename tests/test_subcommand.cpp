@@ -33,8 +33,6 @@ namespace {
         std::variant<Add, Remove> cmd;
     };
 
-    // Single-word type names: multi-word names chunk-split (`WAdd` would
-    // dispatch as `w-add`, correctly but surprisingly here).
     struct Put {
         [[=reopts::Pos]] std::wstring file;
     };
@@ -59,10 +57,9 @@ namespace {
     using Cmds    = std::variant<Add, Remove>;
     using OptCmds = std::optional<Cmds>;
 
-    // `parse()` strips the program name; the span form carries it at [0].
     template <typename T>
     [[nodiscard]]
-    std::expected<reopts::Parsed<T, char>, reopts::ParseError> parse_top(
+    std::expected<reopts::Parsed<T, char>, reopts::ParseError> parse_span_carrying_prog_at_zero(
         std::initializer_list<char const*> argv
     ) {
         std::vector<char const*>     storage{argv};
@@ -73,7 +70,7 @@ namespace {
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
     }
-} // namespace
+}
 
 int main() {
     using namespace boost::ut;
@@ -121,25 +118,21 @@ int main() {
         expect(std::holds_alternative<Add>(res->cmd.value()));
     };
 
-    "subcommand_inner_error_verbatim"_test = [] {
-        // `xx` is not an int: the inner InvalidFormat surfaces unchanged.
+    "subcommand_inner_invalid_format_surfaces_verbatim"_test = [] {
         auto res = parse<Tool>({"add", "--count=xx", "f.txt"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidFormat);
         expect(res.error().argv == "count");
     };
 
-    "flag_after_subcommand_belongs_to_it"_test = [] {
-        // `add` knows no `--verbose`: the outer flag is out of scope.
+    "flag_after_subcommand_belongs_to_it_outer_flag_out_of_scope"_test = [] {
         auto res = parse<Tool>({"add", "--verbose", "f.txt"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidParam);
         expect(res.error().argv == "verbose");
     };
 
-    "greedy_valued_global_wins"_test = [] {
-        // `--out add` consumes `add` as the value; `--count` is then an
-        // unknown top-level flag (it belongs to `add`, never reached).
+    "greedy_valued_global_consumes_subcommand_spelling_as_value"_test = [] {
         auto res = parse<ValTool>({"--out", "add", "--count", "1", "f.txt"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidParam);
@@ -150,9 +143,7 @@ int main() {
         expect(std::holds_alternative<Add>(res2->cmd));
     };
 
-    "subcommand_empty_args_means_defaults"_test = [] {
-        // A bare subcommand with all-defaulted members parses (no
-        // NoArguments): only truly required members fail.
+    "subcommand_empty_args_means_defaults_only_truly_required_fail"_test = [] {
         auto res = parse<Tool>({"remove", "f.txt"});
         expect(res.has_value());
         expect(std::holds_alternative<Remove>(res->cmd));
@@ -218,7 +209,9 @@ int main() {
         expect(contains(m, "Commands:\n"));
         expect(contains(m, "remove, rm"));
         expect(contains(m, "Remove things."));
-        // Recursion: each alternative renders as its own program.
+    };
+
+    "subcommand_help_recursion_renders_each_alternative_as_own_program"_test = [] {
         std::string s = reopts::help_message<Add>("tool add");
         expect(s.substr(0, s.find('\n')) == "Usage: tool add [options] <file>");
     };
@@ -240,40 +233,37 @@ int main() {
     };
 
     "parse_span_strips_prog"_test = [] {
-        auto res = parse_top<Tool>({"tool", "rm", "gone"});
+        auto res = parse_span_carrying_prog_at_zero<Tool>({"tool", "rm", "gone"});
         expect(res.has_value());
         expect(res->prog == "tool");
         expect(std::holds_alternative<Remove>(res->value.cmd));
     };
 
     "parse_span_empty"_test = [] {
-        auto res = parse_top<Tool>({});
+        auto res = parse_span_carrying_prog_at_zero<Tool>({});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::NoArguments);
     };
 
     "parse_span_unknown_subcommand"_test = [] {
-        auto res = parse_top<Tool>({"tool", "nope"});
+        auto res = parse_span_carrying_prog_at_zero<Tool>({"tool", "nope"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
         expect(res.error().argv == "nope");
     };
 
-    "empty_token_never_dispatches"_test = [] {
-        // An explicit `""` argv element is a positional value, never
-        // a spelling — it cannot dispatch a subcommand slot or a bare
-        // variant (empty spellings are unrepresentable).
+    "empty_token_positional_value_never_dispatches_subcommand_or_bare_variant"_test = [] {
         auto res = parse<Tool>({""});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
         expect(res.error().argv == "");
-        auto bare = parse_top<Cmds>({"tool", ""});
+        auto bare = parse_span_carrying_prog_at_zero<Cmds>({"tool", ""});
         expect(!bare.has_value());
         expect(bare.error().code == reopts::ParseErrc::InvalidSubcommand);
     };
 
     "parse_bare_variant"_test = [] {
-        auto res = parse_top<Cmds>({"tool", "add", "--count", "2", "x.txt"});
+        auto res = parse_span_carrying_prog_at_zero<Cmds>({"tool", "add", "--count", "2", "x.txt"});
         expect(res.has_value());
         expect(res->prog == "tool");
         expect(std::holds_alternative<Add>(res->value));
@@ -281,20 +271,20 @@ int main() {
     };
 
     "parse_bare_variant_missing"_test = [] {
-        auto res = parse_top<Cmds>({"tool"});
+        auto res = parse_span_carrying_prog_at_zero<Cmds>({"tool"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::MissingRequiredParam);
     };
 
     "parse_bare_optional_absent"_test = [] {
-        auto res = parse_top<OptCmds>({"tool"});
+        auto res = parse_span_carrying_prog_at_zero<OptCmds>({"tool"});
         expect(res.has_value());
         expect(res->prog == "tool");
         expect(!res->value.has_value());
     };
 
     "parse_bare_optional_present"_test = [] {
-        auto res = parse_top<OptCmds>({"tool", "rm", "gone"});
+        auto res = parse_span_carrying_prog_at_zero<OptCmds>({"tool", "rm", "gone"});
         expect(res.has_value());
         expect(res->value.has_value());
         expect(std::holds_alternative<Remove>(res->value.value()));
