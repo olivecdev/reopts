@@ -1238,10 +1238,16 @@ int main() {
         auto neg = parse<U64DurationArgs>({"--timeout=-5ms", "--input=a"});
         expect(!neg.has_value());
         expect(neg.error().code == reopts::ParseErrc::InvalidFormat);
+        auto negfrac = parse<U64DurationArgs>({"--timeout=-0.5ms", "--input=a"});
+        expect(!negfrac.has_value());
+        expect(negfrac.error().code == reopts::ParseErrc::InvalidFormat);
         // Explicit negative zero is still zero.
         auto negzero = parse<U64DurationArgs>({"--timeout=-0ms", "--input=a"});
         expect(negzero.has_value());
         expect(negzero->timeout == ums(0));
+        auto negzerofrac = parse<U64DurationArgs>({"--timeout=-0.0ms", "--input=a"});
+        expect(negzerofrac.has_value());
+        expect(negzerofrac->timeout == ums(0));
     };
 
     "duration_nanos_large"_test = [] {
@@ -1274,6 +1280,9 @@ int main() {
         auto negfrac = parse<DurationArgs>({"--timeout=-1.5s", "--input=a"});
         expect(negfrac.has_value());
         expect(negfrac->timeout == milliseconds(-1500));
+        auto negsub = parse<DurationArgs>({"--timeout=-0.5ms", "--input=a"});
+        expect(negsub.has_value());
+        expect(negsub->timeout == milliseconds(0));
     };
 
     "duration_boundaries_wide"_test = [] {

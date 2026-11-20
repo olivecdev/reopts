@@ -37,6 +37,7 @@ add_test(NAME reopts_odr_tests COMMAND reopts_odr_tests)
 # This is the one shared mechanism for negative schema tests; later
 # sessions reuse it, they do not invent a second one.
 function(add_reopts_neg_test name)
+    cmake_parse_arguments(ARG "" "EXPECTED_DIAGNOSTIC;FORBIDDEN_DIAGNOSTIC" "" ${ARGN})
     try_compile(OK
         ${CMAKE_CURRENT_BINARY_DIR}/neg/${name}
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/neg/${name}.cpp
@@ -47,9 +48,25 @@ function(add_reopts_neg_test name)
     if(OK)
         message(FATAL_ERROR "neg test '${name}' unexpectedly compiled:\n${OUT}")
     endif()
+    if(ARG_EXPECTED_DIAGNOSTIC)
+        string(FIND "${OUT}" "${ARG_EXPECTED_DIAGNOSTIC}" POS)
+        if(POS EQUAL -1)
+            message(FATAL_ERROR
+                "neg test '${name}' did not report '${ARG_EXPECTED_DIAGNOSTIC}':\n${OUT}")
+        endif()
+    endif()
+    if(ARG_FORBIDDEN_DIAGNOSTIC)
+        string(FIND "${OUT}" "${ARG_FORBIDDEN_DIAGNOSTIC}" POS)
+        if(NOT POS EQUAL -1)
+            message(FATAL_ERROR
+                "neg test '${name}' unexpectedly reported '${ARG_FORBIDDEN_DIAGNOSTIC}':\n${OUT}")
+        endif()
+    endif()
 endfunction()
 
-add_reopts_neg_test(neg_anonymous_union)
+add_reopts_neg_test(neg_anonymous_union
+    EXPECTED_DIAGNOSTIC "reopts: struct 'Bad' has an anonymous union/unnamed member"
+    FORBIDDEN_DIAGNOSTIC "std::meta::exception")
 add_reopts_neg_test(neg_bare_variant_collision)
 add_reopts_neg_test(neg_variant_alias_collision)
 add_reopts_neg_test(neg_empty_alternate)

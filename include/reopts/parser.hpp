@@ -864,7 +864,8 @@ namespace reopts {
             // (empty name) is then reachable only through the explicit
             // `[[=Pos]]` arm below — no separate bit needed.
             static_assert(
-                is_positional(Member) || !cli_name_of<Style, Member>().empty(),
+                !std::meta::has_identifier(Member) || is_positional(Member) ||
+                    !cli_name_of<Style, Member>().empty(),
                 empty_name_msg<Member>()
             );
             // M1/M6/L1 per Alternate spelling (member aliases).

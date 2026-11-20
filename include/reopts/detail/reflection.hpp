@@ -56,12 +56,16 @@ consteval void require_identifier() {
 
 template <typename Style, std::meta::info Member>
 consteval std::string_view cli_name_of() {
-    require_identifier<Member>();
-    constexpr std::string_view id = std::meta::identifier_of(Member);
-    constexpr std::size_t      n  = Style::convert_identifier_to_cli_case(id).size();
-    return std::string_view{
-        std::define_static_string(Style::convert_identifier_to_cli_case(id)), n
-    };
+    if constexpr (!std::meta::has_identifier(Member)) {
+        return {};
+    } else {
+        require_identifier<Member>();
+        constexpr std::string_view id = std::meta::identifier_of(Member);
+        constexpr std::size_t      n  = Style::convert_identifier_to_cli_case(id).size();
+        return std::string_view{
+            std::define_static_string(Style::convert_identifier_to_cli_case(id)), n
+        };
+    }
 }
 
 // One `[[=Alternate{"..."}]]` spelling as an immortal view (helper:

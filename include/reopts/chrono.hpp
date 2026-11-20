@@ -298,6 +298,9 @@ namespace reopts {
                     std::chrono::duration<long double, typename T::period>(count)
                 );
             } else {
+                if (neg && ticks_num != 0 && std::numeric_limits<Rep>::lowest() == 0) {
+                    return std::unexpected(ParseErrc::InvalidFormat);
+                }
                 unsigned __int128 q = ticks_num / ticks_den;
                 if (q == 0) {
                     return T{Rep{0}};
