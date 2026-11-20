@@ -110,7 +110,10 @@ concept NamingStyle = requires(std::basic_string_view<Char> id) {
 /// error). `names_equal` decides how spec spellings match tokens: exact
 /// for GNU, case-insensitive for PowerShell. Shorts (single chars) and
 /// enum *values* always match exactly — shorts live in their own
-/// namespace, and `parse_value` is style-agnostic by design.
+/// namespace, and `parse_value` is style-agnostic by design. Pass a config
+/// value to vary the alphabet at runtime; pass a style type to vary naming,
+/// negation, and matching. Alphabets carry one long/short prefix and one
+/// separator: there is intentionally no multi-prefix/multi-separator shape.
 template <typename Style, typename Char>
 concept CliStyle = NamingStyle<Style, Char> && requires {
     { Style::template lexer_config<Char>() } -> std::same_as<BasicLexerConfig<Char>>;
@@ -124,7 +127,25 @@ concept CliStyle = NamingStyle<Style, Char> && requires {
     } -> std::same_as<bool>;
 };
 
-/// GNU-style CLI: `--long`/`-s`, `=` separator, `--` trailing.
+/// GNU-style CLI: `--name value`, `--name=value`, and bare `--name` for
+/// flags/counters; unknown names or shorts are `InvalidParam`. Singles are
+/// `-n value`, `-n=value`, and bare `-n`; a 1-char name can never be a `no-`
+/// spelling, so negation stays long-only. Clusters are flag-only until the
+/// first value-taker, which ends the cluster consuming the rest (`=` binds
+/// to exactly one short: `-n=5` is fine, `-an=5` is `InvalidFormat`).
+/// Explicit bools take literals (`--sync=false`, `--sync false`); lookahead
+/// never steals a flag, and clusters stay presence-only. Negated spellings
+/// never take a value. Spaced values consume the next token only when it is
+/// positional and not past `--`; positionals fill in strict struct order
+/// (a repeating vector consumes from its order onward), and a missing
+/// required one is `MissingRequiredParam`. Past `--`, argv tokens are
+/// skipped by matching and borrowed as one span for a trailing span member;
+/// raw-cmdline remainders are `TrailingArgsNotSupported`. The first
+/// positional token dispatches subcommands by Style match and the rest
+/// parses recursively; a greedy valued global consumes the token, and
+/// globals after the subcommand belong to it. Wide parsing follows the
+/// same rules: names match via ASCII widening and values transcode via
+/// stack buffers, still allocation-free.
 /// Models `CliStyle` for both `char` and `wchar_t` (narrow specs are
 /// ASCII; wide tokens match via widening, still allocation-free).
 struct GNUStyle {
@@ -207,13 +228,13 @@ static_assert(NamingStyle<GNUStyle, wchar_t>);
 static_assert(CliStyle<GNUStyle, char>);
 static_assert(CliStyle<GNUStyle, wchar_t>);
 
-/// PowerShell-style CLI: `-Name`/`-Name:value` (or space), PascalCase
-/// names, `--` trailing. Shorts are disabled (single-dash names are
-/// long-only, so a `Short` annotation under this style is a build
-/// error), names match case-insensitively (real PowerShell folds case),
-/// and negation uses the `No` prefix (`-NoSync`, after `-NoProfile`).
-/// Enum *values* still match exactly: `parse_value` is style-agnostic
-/// by design (see `CliStyle`).
+/// PowerShell-style CLI: longs only (`-Name value`, `-Name:value`, bare
+/// `-Name`); no shorts or clusters, so a `Short` annotation under this style
+/// is a build error. Names are PascalCase and match case-insensitively;
+/// negation uses the `No` prefix (`-NoSync`, after `-NoProfile`). Spaced
+/// values, positionals, `--` trailing, subcommands, and wide parsing work
+/// as in GNU. Enum *values* still match exactly: `parse_value` is
+/// style-agnostic by design (see `CliStyle`).
 struct PowerShellStyle {
     /// Alphabet for the requested width: `-Name`, `:` values, `--` trailing, no shorts.
     template <typename Char>

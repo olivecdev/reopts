@@ -515,8 +515,8 @@ namespace reopts {
             auto& counter = static_cast<Struct*>(aggregate)->[:Member:];
             using Counter = std::remove_cvref_t<decltype(counter)>;
             // Saturating increment: a signed `++` past max is UB, an
-            // unsigned one wraps. Clamp at max instead; documented in
-            // `docs/api.md`. Practically unreachable via real argv (needs
+            // unsigned one wraps. Clamp at max instead, per the `Count`
+            // contract. Practically unreachable via real argv (needs
             // 2^31+ repetitions), but unit-testable at the setter level.
             if (counter == std::numeric_limits<Counter>::max()) {
                 return std::nullopt;
@@ -2124,7 +2124,14 @@ namespace reopts {
     /// counters are not. A trailing `std::span<Char const* const>` member
     /// must be last and captures the argv `--` remainder contiguously
     /// (empty without `--`); a variant slot must be last with no span or
-    /// top-level positionals. Every `args` element must be non-null; empty input
+    /// top-level positionals. Matching is Style-decided: names, aliases,
+    /// and negated spellings use `names_equal`, shorts match exactly, and
+    /// the first positional token dispatches bare variants and subcommand
+    /// slots (empty tokens never dispatch). Unknown names or shorts are
+    /// `InvalidParam`; unknown subcommands are `InvalidSubcommand`. A valued
+    /// parameter consumes the next token only when it is positional and not
+    /// past `--`; positionals fill in strict struct order, and extras are
+    /// `TrailingArgsNotSupported`. Every `args` element must be non-null; empty input
     /// is `NoArguments`. `Style` selects naming, negation, and matching;
     /// `cfg` varies the lexer alphabet at runtime. One rule everywhere:
     /// `parse()` owns prog handling; the engine underneath never sees it.
@@ -2175,8 +2182,13 @@ namespace reopts {
     }
 
     /// Raw-command-line form (`GetCommandLineW()` style): the first token
-    /// is `prog`, the rest parses (and dispatches) as usual. An empty
-    /// command line is `NoArguments`; otherwise the span contract above
+    /// is `prog`, the rest parses (and dispatches) as usual. Splitting uses
+    /// `CommandLineToArgvW`-equivalent dequoting: backslash runs follow the
+    /// `2n`/`2n+1` rules, quotes toggle or yield literals, mid-token quotes
+    /// are removed, and an unterminated quote closes at the end. Plain tokens
+    /// borrow the cmdline; quote/backslash tokens use a per-token 1024-char
+    /// stack buffer, and an overlong one is `InvalidFormat`. A quoted `"--"`
+    /// still delimits, matching argv. An empty command line is `NoArguments`; otherwise the span contract above
     /// applies, except borrowed-view members are rejected at compile time:
     /// a span member stays empty and any `--` remainder is
     /// `TrailingArgsNotSupported`.

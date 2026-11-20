@@ -182,10 +182,17 @@ namespace detail {
 /// Compose the full help message for `Struct` as understood by `Style`.
 ///
 /// `prog` is the program name as shown (pass `argv[0]` or a basename;
-/// never translated). `tr` maps each human msgid to its rendering;
-/// anything convertible to `std::string` goes (`string_view`,
-/// `const char*`, `std::string`). Runtime, allocates: the cold-path
-/// exception to zero-alloc.
+/// never translated). `tr` maps each human msgid to its rendering; it sees only human
+/// sentences (blurb, descriptions, `Usage:`/`Options:`/`Arguments:`/
+/// `Commands:`, `(required)`/`(repeatable)`) — never names, placeholders,
+/// or `prog`. Bring your own `gettext` wrapper (identity by default; the
+/// library never couples to `gettext`); anything convertible to
+/// `std::string` goes (`string_view`, `const char*`, `std::string`).
+/// Runtime, allocates: the cold-path exception to zero-alloc. Renders
+/// narrow text for every width. Sections are `Usage: prog [options]`
+/// `[<pos>...] [-- args...] [<alt|...>]`, then `Options:`, `Arguments:`,
+/// and `Commands:` (an index; recurse with `help_message<Alt>` per
+/// alternative).
 template <typename Struct, typename Style = GNUStyle, typename Translator = identity_translator>
 std::string help_message(std::string_view prog, Translator&& tr = Translator{}) {
     static constexpr auto entries = detail::describe_help<Struct, Style>();

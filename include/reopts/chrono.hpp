@@ -414,6 +414,21 @@ namespace reopts {
         };
     } // namespace detail
 
+    /// Date/time grammar: parses with the member's effective format (an
+    /// explicit `Format` wins, otherwise the per-type default below), then
+    /// requires full consumption; trailing junk is `InvalidFormat`.
+    /// Defaults: `sys_days`, `local_days`, any `time_point<days>`, and
+    /// `year_month_day` use `%Y-%m-%d`; sub-day time points use
+    /// `%Y-%m-%dT%H:%M:%S` (`minutes`/`hours` periods use `%H:%M`/`%H`);
+    /// `year_month`, `month_day`, `year`, `month`, `day`, and `weekday` use
+    /// `%Y-%m`, `%m-%d`, `%Y`, `%m`, `%d`, and `%a`. Sub-second inputs need
+    /// an explicit `Format` with fraction handling; without one only whole
+    /// seconds parse. Supported payloads are `system_clock`/`local_time`
+    /// time points, durations, and the calendrical types above; other clocks
+    /// are build errors naming the member, as are nested wrappers.
+    /// Parsing uses the classic locale (English names, ASCII whitespace).
+    /// Wide inputs transcode value and format through ASCII-only stack
+    /// buffers; non-ASCII or overlong formats are `InvalidFormat`.
     template <detail::is_chrono_parseable T, typename Char>
     constexpr std::expected<T, ParseErrc> parse_value(
         std::basic_string_view<Char> str, std::basic_string_view<Char> fmt
@@ -472,6 +487,17 @@ namespace reopts {
     // target period): the duration grammar, no Format needed. More
     // constrained than the generic 1-arg `parse_value`, so overload
     // resolution prefers it for durations; everything else is untouched.
+    /// Duration grammar: `[+-]?digits[.digits][unit]` (at least one integer
+    /// digit; a `.` needs following digits; full consumption required).
+    /// Units are lowercase ASCII (`ns us ms s m min h d w`; `m` is
+    /// minutes); a bare number counts in the target period and fractions
+    /// truncate toward zero. Counts compute as exact integer ticks (no
+    /// floating point): out-of-range counts and negatives into unsigned
+    /// reps are `InvalidFormat` (`-0` is still zero); up to 19 fraction
+    /// digits are significant, extras are consumed but dropped before
+    /// truncation. Floating reps keep the historical approximate
+    /// `long double` path. An empty value is `EmptyValue`; wide inputs use
+    /// an ASCII-only stack transcode, and non-ASCII is `InvalidFormat`.
     template <typename T, typename Char>
         requires(detail::is_duration<T>::value)
     constexpr std::expected<T, ParseErrc> parse_value(std::basic_string_view<Char> str) {

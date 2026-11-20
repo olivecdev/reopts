@@ -114,11 +114,15 @@ are **required**; `std::optional`, `std::vector`, `bool`, and counters are optio
 Shorts (`-v`), aliases (`--verbose`), explicit values (`--sync=false`), and negation
 (`--no-sync`) are annotations, not types — see below.
 
-See [`docs/api.md`](docs/api.md) for the full reference, [`docs/parser.md`](docs/parser.md)
+See the public headers for the full contract (`include/reopts/reopts.hpp`
+facade; `parser.hpp` for entry points, errors, and custom value types;
+`style.hpp` for styles and matching grammar; `annotations.hpp` for the
+vocabulary; `chrono.hpp` for date/time; `help.hpp` for help),
+[`docs/parser.md`](docs/parser.md)
 and [`docs/lexer.md`](docs/lexer.md) for the engine internals, [`docs/adr.md`](docs/adr.md)
 for architectural decisions, [`docs/fuzzing.md`](docs/fuzzing.md)
 for the fuzzing setup, [`docs/nix.md`](docs/nix.md) for the nix devshell,
-[`docs/api.md`](docs/api.md#custom-value-types-value_parser) for custom
+[`include/reopts/parser.hpp`](include/reopts/parser.hpp) (`value_parser`) for custom
 value types, [`docs/packaging.md`](docs/packaging.md) for install /
 `find_package` / CPS export, and [`docs/bench.md`](docs/bench.md) for the
 lyra compile-time/runtime comparison.
@@ -150,7 +154,8 @@ struct Tool {
 
 Duplicate spellings across names, shorts, aliases, and negated names are a **build
 error**. Grammar details (clusters, `=` binding, spaced-value lookahead, negation,
-`--` handling, PowerShell): [`docs/api.md`](docs/api.md#matching-and-grammar).
+`--` handling, PowerShell) live in [`include/reopts/parser.hpp`](include/reopts/parser.hpp)
+(`parse`) and [`include/reopts/style.hpp`](include/reopts/style.hpp).
 
 ## Subcommands as `std::variant`
 
@@ -209,6 +214,9 @@ concept — implement four functions and pass your style as
 `parse<T, MyStyle>`. Styles that disable shorts make `Short` a build
 error, so incoherent combinations fail loudly.
 
+Non-goals: a `counter` marker type, subcommand renames, multi-prefix /
+multi-separator alphabets, and case-insensitive enum values.
+
 ## Errors
 
 ```cpp
@@ -222,4 +230,4 @@ if (!options) {
 }
 ```
 
-See [`docs/api.md`](docs/api.md#errors) for the full code table.
+See [`include/reopts/parser.hpp`](include/reopts/parser.hpp) (`ParseErrc`, `message`) for the full code table.

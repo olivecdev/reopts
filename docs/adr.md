@@ -344,15 +344,16 @@ driver, or the supported compiler matrix changes.
 
 Status: accepted.
 
-Context: The public contract is currently split between header comments,
-`docs/api.md`, and developer docs. Duplicated prose drifts; comments should
+Context: The public contract was split between header comments, a temporary
+API reference, and developer docs. Duplicated prose drifts; comments should
 carry local rationale, while normative contracts need one home.
 
 Decision:
 
 - Public contracts live in `///` comments on public headers.
-- `docs/api.md` is a temporary source during migration and will be deleted
-  after every normative contract and still-useful example has a header home.
+- A temporary API reference was used only during migration and was deleted in
+  Phase 6 after every normative contract and still-useful example had a header
+  home.
 - ADR-level decisions live in this file; code comments keep only local
   implementation rationale.
 - Compiler/language constraints stay in code with one consistent marker; they
@@ -371,8 +372,8 @@ Consequences:
 
 - Contract changes require header edits and review, not a separate API
   document.
-- Documentation examples that still matter must move before `docs/api.md` is
-  deleted.
+- Documentation examples that still matter must move before the temporary
+  API reference is deleted.
 
 Revisit if a generated reference or external documentation site becomes a
 product requirement.
