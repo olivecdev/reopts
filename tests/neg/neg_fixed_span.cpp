@@ -9,6 +9,6 @@ struct S {
 
 int main() {
     char const* argv[] = {"prog", "--mode=x", "--", "a", "b", "c"};
-    auto r             = reopts::parse<S>(6, argv);
+    auto        r      = reopts::parse<S>(6, argv);
     (void)r;
 }

@@ -1,13 +1,16 @@
+#include <array>
 #include <boost/ut.hpp>
+#include <concepts>
+#include <cstddef>
+#include <iterator>
 #include <ranges>
+#include <reopts/detail/chunk_words_view.hpp>
 #include <string_view>
 #include <vector>
 
-#include <reopts/detail/chunk_words_view.hpp>
-
 namespace {
-    using reopts::detail::ChunkWordsView;
     using reopts::detail::chunk_words;
+    using reopts::detail::ChunkWordsView;
 
     [[nodiscard]]
     std::vector<std::string_view> collect(std::string_view id) {
@@ -20,17 +23,13 @@ namespace {
 
     [[nodiscard]]
     bool words_alias_source(std::string_view id) {
-        for (auto word : ChunkWordsView{id}) {
-            if (word.data() < id.data() || word.data() + word.size() > id.data() + id.size()) {
-                return false;
-            }
-            if (word.empty()) {
-                return false;
-            }
-        }
-        return true;
+        auto in_source = [&id](std::string_view word) {
+            return word.data() >= id.data() && word.data() + word.size() <= id.data() + id.size() &&
+                   !word.empty();
+        };
+        return std::ranges::all_of(ChunkWordsView{id}, in_source);
     }
-}
+} // namespace
 
 int main() {
     using namespace boost::ut;
@@ -38,10 +37,10 @@ int main() {
     using V = std::vector<std::string_view>;
 
     "empty"_test = [] {
-        expect(collect("") == V{});
-        expect(collect("_") == V{});
-        expect(collect("__") == V{});
-        expect(collect("___") == V{});
+        expect(collect("").empty());
+        expect(collect("_").empty());
+        expect(collect("__").empty());
+        expect(collect("___").empty());
         expect(ChunkWordsView{""}.begin() == ChunkWordsView{""}.end());
     };
 
@@ -153,23 +152,26 @@ int main() {
 
     "iterator_post_increment_yields_old_element"_test = [] {
         ChunkWordsView view{"fooBarBaz"};
-        auto it  = view.begin();
-        auto old = it++;
+        auto           it  = view.begin();
+        auto           old = it++;
         expect(*old == std::string_view{"foo"});
         expect(*it == std::string_view{"Bar"});
     };
 
     "iterator_range_for_repeatable_lazy_non_consuming"_test = [] {
         ChunkWordsView view{"fooBarBaz"};
-        std::size_t n1 = 0, n2 = 0;
-        for ([[maybe_unused]] auto word : view) {
+        std::size_t    n1 = 0;
+        std::size_t    n2 = 0;
+        for ([[maybe_unused]]
+             auto word : view) {
             ++n1;
         }
-        for ([[maybe_unused]] auto word : view) {
+        for ([[maybe_unused]]
+             auto word : view) {
             ++n2;
         }
-        expect(n1 == 3ul);
-        expect(n2 == 3ul);
+        expect(n1 == 3UL);
+        expect(n2 == 3UL);
     };
 
     "iterator_zero_copy_words_point_into_source_identifier"_test = [] {
@@ -184,10 +186,12 @@ int main() {
         static_assert(std::same_as<std::ranges::range_value_t<ChunkWordsView>, std::string_view>);
 
         constexpr std::string_view id{"fooBar2"};
-        auto piped = id | chunk_words | std::views::transform([](std::string_view word) {
-            return word.size();
-        });
-        expect(std::vector<std::size_t>{piped.begin(), piped.end()} == std::vector<std::size_t>{3, 3, 1});
+        auto piped = id | chunk_words |
+                     std::views::transform([](std::string_view word) { return word.size(); });
+        expect(
+            std::vector<std::size_t>{piped.begin(), piped.end()} ==
+            std::vector<std::size_t>{3, 3, 1}
+        );
     };
 
     "factory_adaptor_direct_call"_test = [] {
@@ -199,13 +203,15 @@ int main() {
         }
         {
             auto view = chunk_words(std::string_view{"UTF8Parser"});
-            expect(std::vector<std::string_view>{view.begin(), view.end()} == V{"UTF", "8", "Parser"});
+            expect(
+                std::vector<std::string_view>{view.begin(), view.end()} == V{"UTF", "8", "Parser"}
+            );
         }
     };
 
     "factory_adaptor_piped_call"_test = [] {
         constexpr std::string_view id{"fooBar2"};
-        auto                     view = id | chunk_words;
+        auto                       view = id | chunk_words;
         static_assert(std::same_as<decltype(view), ChunkWordsView>);
         expect(std::vector<std::string_view>{view.begin(), view.end()} == V{"foo", "Bar", "2"});
     };
@@ -214,8 +220,13 @@ int main() {
         static_assert([] {
             auto view = chunk_words(std::string_view{"a1B2"});
             auto it   = view.begin();
-            return *it++ == "a" && *it++ == "1" && *it++ == "B" && *it++ == "2" &&
-                   it == view.end();
+            for (auto exp : std::array<std::string_view, 4>{"a", "1", "B", "2"}) {
+                if (it == view.end() || *it != exp) {
+                    return false;
+                }
+                ++it;
+            }
+            return it == view.end();
         }());
     };
 

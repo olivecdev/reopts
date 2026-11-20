@@ -8,7 +8,7 @@ namespace {
         std::chrono::sys_days date;
         std::chrono::seconds  timeout = std::chrono::seconds{0};
     };
-}
+} // namespace
 
 int main() {
     using namespace boost::ut;

@@ -57,9 +57,10 @@ awk -f tools/extract-comments.awk \
     include/reopts/*.hpp include/reopts/detail/*.hpp \
     tests/*.cpp tests/*.hpp tests/neg/*.cpp fuzz/*.cpp > "$stream"
 
-# --- 1. No `//` prose in tests/ and fuzz/ (directives exempt).
+# --- 1. No `//` prose in tests/ and fuzz/ (directives and mechanical
+# `// namespace` closers exempt; both are clang-format output, not prose).
 awk -F: '$1 ~ /^(tests|fuzz)\// && ($3 == "line" || $3 == "doc" || $3 == "block")' \
-    "$stream" | grep -v 'NOLINT\|clang-format' > "$e1" || true
+    "$stream" | grep -vE 'NOLINT|clang-format|:line:namespace( [A-Za-z_:]+)?$' > "$e1" || true
 
 # --- 2. constraints blocks: spelling, toolchain, removal, adjacency.
 # Marker spelling is byte-exact on source lines (the extractor strips the

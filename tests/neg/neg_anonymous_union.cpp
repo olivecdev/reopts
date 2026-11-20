@@ -9,6 +9,6 @@ struct Bad {
 
 int main() {
     char const* argv[] = {"prog"};
-    auto r             = reopts::parse<Bad>(1, argv);
+    auto        r      = reopts::parse<Bad>(1, argv);
     (void)r;
 }

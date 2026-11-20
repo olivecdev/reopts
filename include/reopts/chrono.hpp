@@ -120,9 +120,9 @@ namespace reopts {
         }
 
         struct u128 {
-            std::uint64_t hi = 0;
-            std::uint64_t lo = 0;
-            constexpr bool operator==(u128 const&) const = default;
+            std::uint64_t  hi                             = 0;
+            std::uint64_t  lo                             = 0;
+            constexpr bool operator==(u128 const&) const  = default;
             constexpr auto operator<=>(u128 const&) const = default;
         };
 
@@ -140,9 +140,7 @@ namespace reopts {
             return r;
         }
 
-        constexpr u128 u128_shl1(u128 v) {
-            return u128{(v.hi << 1u) | (v.lo >> 63u), v.lo << 1u};
-        }
+        constexpr u128 u128_shl1(u128 v) { return u128{(v.hi << 1u) | (v.lo >> 63u), v.lo << 1u}; }
 
         constexpr u128 u128_shr1(u128 v) {
             return u128{v.hi >> 1u, (v.lo >> 1u) | ((v.hi & std::uint64_t{1}) << 63u)};
@@ -151,23 +149,23 @@ namespace reopts {
         constexpr unsigned u128_clz64(std::uint64_t x) {
             unsigned n = 0u;
             if (x <= 0x00000000FFFFFFFFULL) {
-                n += 32u;
+                n  += 32u;
                 x <<= 32u;
             }
             if (x <= 0x0000FFFFFFFFFFFFULL) {
-                n += 16u;
+                n  += 16u;
                 x <<= 16u;
             }
             if (x <= 0x00FFFFFFFFFFFFFFULL) {
-                n += 8u;
+                n  += 8u;
                 x <<= 8u;
             }
             if (x <= 0x0FFFFFFFFFFFFFFFULL) {
-                n += 4u;
+                n  += 4u;
                 x <<= 4u;
             }
             if (x <= 0x3FFFFFFFFFFFFFFFULL) {
-                n += 2u;
+                n  += 2u;
                 x <<= 2u;
             }
             if (x <= 0x7FFFFFFFFFFFFFFFULL) {
@@ -193,7 +191,7 @@ namespace reopts {
             if (d.hi == std::uint64_t{0} && d.lo == std::uint64_t{1}) {
                 return n;
             }
-            unsigned shift = u128_bitlen(n) - u128_bitlen(d);
+            unsigned shift   = u128_bitlen(n) - u128_bitlen(d);
             u128     aligned = d;
             for (unsigned i = 0u; i < shift; ++i) {
                 aligned = u128_shl1(aligned);
@@ -203,7 +201,7 @@ namespace reopts {
             for (unsigned i = 0u;; ++i) {
                 q = u128_add(q, q);
                 if (rem >= aligned) {
-                    rem = u128_sub_ge(rem, aligned);
+                    rem   = u128_sub_ge(rem, aligned);
                     q.lo |= std::uint64_t{1};
                 }
                 if (i == shift) {
@@ -222,8 +220,10 @@ namespace reopts {
             std::uint64_t w0 = x0 * y0;
             std::uint64_t t  = x1 * y0 + (w0 >> 32u);
             std::uint64_t w1 = (t & 0xFFFFFFFFULL) + x0 * y1;
-            return u128{x1 * y1 + (t >> 32u) + (w1 >> 32u),
-                        (w0 & 0xFFFFFFFFULL) | ((w1 & 0xFFFFFFFFULL) << 32u)};
+            return u128{
+                x1 * y1 + (t >> 32u) + (w1 >> 32u),
+                (w0 & 0xFFFFFFFFULL) | ((w1 & 0xFFFFFFFFULL) << 32u)
+            };
         }
 
         constexpr u128 u128_mul_u64(u128 a, std::uint64_t m) {
@@ -232,13 +232,10 @@ namespace reopts {
             return u128_add(p0, u128{p1.lo, std::uint64_t{0}});
         }
 
-        constexpr u128 u128_from_u64(std::uint64_t v) {
-            return u128{std::uint64_t{0}, v};
-        }
+        constexpr u128 u128_from_u64(std::uint64_t v) { return u128{std::uint64_t{0}, v}; }
 
         constexpr long double u128_to_ld(u128 v) {
-            return static_cast<long double>(v.hi) * 0x1p64L +
-                   static_cast<long double>(v.lo);
+            return static_cast<long double>(v.hi) * 0x1p64L + static_cast<long double>(v.lo);
         }
 
         template <typename R>
@@ -246,13 +243,13 @@ namespace reopts {
             if constexpr (sizeof(R) <= 8) {
                 return u128_from_u64(static_cast<std::uint64_t>(std::numeric_limits<R>::max()));
             } else {
-                R base = static_cast<R>(~std::uint64_t{0});
-                base += R{1};
-                R               m       = std::numeric_limits<R>::max();
-                std::uint64_t limbs[2] = {};
+                R base                  = static_cast<R>(~std::uint64_t{0});
+                base                   += R{1};
+                R             m         = std::numeric_limits<R>::max();
+                std::uint64_t limbs[2]  = {};
                 for (unsigned i = 0u; i < 2u && m != R{0}; ++i) {
-                    limbs[i] = static_cast<std::uint64_t>(m % base);
-                    m /= base;
+                    limbs[i]  = static_cast<std::uint64_t>(m % base);
+                    m        /= base;
                 }
                 return u128{limbs[1], limbs[0]};
             }
@@ -263,9 +260,9 @@ namespace reopts {
             if constexpr (sizeof(R) <= 8) {
                 return static_cast<R>(v.lo);
             } else {
-                R r = static_cast<R>(v.hi);
-                r *= static_cast<R>(~std::uint64_t{0}) + R{1};
-                r += static_cast<R>(v.lo);
+                R r  = static_cast<R>(v.hi);
+                r   *= static_cast<R>(~std::uint64_t{0}) + R{1};
+                r   += static_cast<R>(v.lo);
                 return r;
             }
         }
@@ -295,8 +292,7 @@ namespace reopts {
         // no silent wrap). This can only trigger past ~39 significant
         // digits combined with extreme unit/period ratios — unreachable
         // from sane CLI input.
-        constexpr bool
-        mul_u128_checked(u128 a, u128 b, u128& out) {
+        constexpr bool mul_u128_checked(u128 a, u128 b, u128& out) {
             u128 p0 = u128_widen_mul(a.lo, b.lo);
             u128 p1 = u128_widen_mul(a.lo, b.hi);
             u128 p2 = u128_widen_mul(a.hi, b.lo);
@@ -317,9 +313,8 @@ namespace reopts {
             return true;
         }
 
-        constexpr std::expected<suffix_number, ParseErrc> parse_suffix_number(
-            std::string_view str
-        ) {
+        constexpr std::expected<suffix_number, ParseErrc>
+        parse_suffix_number(std::string_view str) {
             std::size_t i   = 0;
             bool        neg = false;
             if (i < str.size() && (str[i] == '+' || str[i] == '-')) {
@@ -330,8 +325,7 @@ namespace reopts {
             std::size_t        int_digits = 0;
             while (i < str.size() && str[i] >= '0' && str[i] <= '9') {
                 unsigned digit = static_cast<unsigned>(str[i] - '0');
-                if (int_part >
-                    (std::numeric_limits<unsigned long long>::max() - digit) / 10) {
+                if (int_part > (std::numeric_limits<unsigned long long>::max() - digit) / 10) {
                     return std::unexpected(ParseErrc::InvalidFormat);
                 }
                 int_part = int_part * 10 + digit;
@@ -359,8 +353,8 @@ namespace reopts {
                 return std::unexpected(ParseErrc::InvalidFormat);
             }
             std::size_t unit_begin = i;
-            while (i < str.size() && ((str[i] >= 'a' && str[i] <= 'z') ||
-                                      (str[i] >= 'A' && str[i] <= 'Z'))) {
+            while (i < str.size() &&
+                   ((str[i] >= 'a' && str[i] <= 'z') || (str[i] >= 'A' && str[i] <= 'Z'))) {
                 ++i;
             }
             if (i != str.size()) {
@@ -415,13 +409,13 @@ namespace reopts {
             }
             // Period/unit factors are non-negative in practice; an exotic
             // negative period flips the overall sign via `fold_factor`.
-            bool   neg        = parsed->neg;
-            u128   unit_num   = fold_factor(parsed->unit_num, neg);
-            u128   unit_den   = fold_factor(parsed->unit_den, neg);
-            u128   period_num = fold_factor(T::period::num, neg);
-            u128   period_den = fold_factor(T::period::den, neg);
-            u128   ticks_num  = parsed->num;
-            u128   ticks_den  = parsed->den;
+            bool neg        = parsed->neg;
+            u128 unit_num   = fold_factor(parsed->unit_num, neg);
+            u128 unit_den   = fold_factor(parsed->unit_den, neg);
+            u128 period_num = fold_factor(T::period::num, neg);
+            u128 period_den = fold_factor(T::period::den, neg);
+            u128 ticks_num  = parsed->num;
+            u128 ticks_den  = parsed->den;
             if (!parsed->bare) {
                 if (!mul_u128_checked(ticks_num, unit_num, ticks_num) ||
                     !mul_u128_checked(ticks_num, period_den, ticks_num) ||
@@ -431,8 +425,7 @@ namespace reopts {
                 }
             }
             if constexpr (std::is_floating_point_v<Rep>) {
-                long double count =
-                    u128_to_ld(ticks_num) / u128_to_ld(ticks_den);
+                long double count = u128_to_ld(ticks_num) / u128_to_ld(ticks_den);
                 if (neg) {
                     count = -count;
                 }
@@ -450,7 +443,9 @@ namespace reopts {
                 if (neg && ticks_num != u128{} && std::numeric_limits<Rep>::lowest() == 0) {
                     return std::unexpected(ParseErrc::InvalidFormat);
                 }
-                static_assert(sizeof(Rep) <= 16, "reopts: duration Rep wider than 128 bits is not supported");
+                static_assert(
+                    sizeof(Rep) <= 16, "reopts: duration Rep wider than 128 bits is not supported"
+                );
                 u128 q = u128_div_q(ticks_num, ticks_den);
                 if (q == u128{}) {
                     return T{Rep{0}};
@@ -466,8 +461,9 @@ namespace reopts {
                     if (q > bound) {
                         return std::unexpected(ParseErrc::InvalidFormat);
                     }
-                    return T{std::numeric_limits<Rep>::lowest() +
-                             u128_to_rep<Rep>(u128_sub_ge(bound, q))};
+                    return T{
+                        std::numeric_limits<Rep>::lowest() + u128_to_rep<Rep>(u128_sub_ge(bound, q))
+                    };
                 }
                 if (q > rep_max) {
                     return std::unexpected(ParseErrc::InvalidFormat);
@@ -487,19 +483,20 @@ namespace reopts {
         }
 
         template <typename Clock, typename Duration>
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::time_point<Clock, Duration>>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::time_point<Clock, Duration>>) {
             if constexpr (std::is_same_v<Duration, std::chrono::days>) {
                 return "%Y-%m-%d";
             } else if constexpr (std::is_same_v<Duration, std::chrono::hours>) {
                 return "%Y-%m-%dT%H";
             } else if constexpr (std::is_same_v<Duration, std::chrono::minutes>) {
                 return "%Y-%m-%dT%H:%M";
-            } else if constexpr (std::is_same_v<Duration, std::chrono::seconds> ||
-                                  std::is_same_v<Duration, std::chrono::milliseconds> ||
-                                  std::is_same_v<Duration, std::chrono::microseconds> ||
-                                  std::is_same_v<Duration, std::chrono::nanoseconds>) {
+            } else if constexpr (
+                std::is_same_v<Duration, std::chrono::seconds> ||
+                std::is_same_v<Duration, std::chrono::milliseconds> ||
+                std::is_same_v<Duration, std::chrono::microseconds> ||
+                std::is_same_v<Duration, std::chrono::nanoseconds>
+            ) {
                 // Sub-second inputs need an explicit Format with fraction
                 // handling; without one only whole seconds parse here.
                 return "%Y-%m-%dT%H:%M:%S";
@@ -508,45 +505,37 @@ namespace reopts {
             }
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::year_month_day>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::year_month_day>) {
             return "%Y-%m-%d";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::year_month>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::year_month>) {
             return "%Y-%m";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::month_day>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::month_day>) {
             return "%m-%d";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::year>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::year>) {
             return "%Y";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::month>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::month>) {
             return "%m";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::day>
-        ) {
+        consteval std::string_view default_chrono_format_for(std::type_identity<std::chrono::day>) {
             return "%d";
         }
 
-        consteval std::string_view default_chrono_format_for(
-            std::type_identity<std::chrono::weekday>
-        ) {
+        consteval std::string_view
+        default_chrono_format_for(std::type_identity<std::chrono::weekday>) {
             return "%a";
         }
 
@@ -596,9 +585,8 @@ namespace reopts {
     /// Wide inputs transcode value and format through ASCII-only stack
     /// buffers; non-ASCII or overlong formats are `InvalidFormat`.
     template <detail::is_chrono_parseable T, typename Char>
-    constexpr std::expected<T, ParseErrc> parse_value(
-        std::basic_string_view<Char> str, std::basic_string_view<Char> fmt
-    ) {
+    constexpr std::expected<T, ParseErrc>
+    parse_value(std::basic_string_view<Char> str, std::basic_string_view<Char> fmt) {
         // `from_stream` takes a null-terminated format and happily stops
         // early, so: terminate a stack copy of the format and require full
         // consumption afterwards (trailing junk is an error, like `42abc`).
@@ -731,9 +719,8 @@ namespace reopts {
         // path widens the ASCII format onto the stack first; the value
         // transcodes inside the two-arg `parse_value`.
         template <std::meta::info Member, typename U, typename Char>
-        constexpr std::expected<U, ParseErrc> parse_member_chrono(
-            std::basic_string_view<Char> value
-        ) {
+        constexpr std::expected<U, ParseErrc>
+        parse_member_chrono(std::basic_string_view<Char> value) {
             constexpr std::string_view explicit_fmt = format_of<Member>();
             constexpr std::string_view fmtv =
                 explicit_fmt.empty() ? default_chrono_format<U>() : explicit_fmt;
@@ -744,9 +731,7 @@ namespace reopts {
                 for (std::size_t i = 0; i < fmtv.size(); ++i) {
                     wfmt[i] = static_cast<wchar_t>(fmtv[i]);
                 }
-                return parse_value<U, wchar_t>(
-                    value, std::wstring_view{wfmt, fmtv.size()}
-                );
+                return parse_value<U, wchar_t>(value, std::wstring_view{wfmt, fmtv.size()});
             }
         }
 
@@ -805,9 +790,7 @@ namespace reopts {
                 if (!result) {
                     return result.error();
                 }
-                static_cast<Struct*>(aggregate)->[:Member:].push_back(
-                    std::move(result.value())
-                );
+                static_cast<Struct*>(aggregate)->[:Member:].push_back(std::move(result.value()));
                 return std::nullopt;
             } else if constexpr (is_chrono_v<T> && !chrono_payload_ok_v<T>) {
                 // The payload is a time point `from_stream` cannot
@@ -820,8 +803,7 @@ namespace reopts {
                 return ParseErrc::InvalidFormat;
             } else if constexpr (
                 detail::is_optional<T>::value && is_chrono_v<OptInner> &&
-                !detail::is_optional<OptInner>::value &&
-                !detail::is_vector<OptInner>::value
+                !detail::is_optional<OptInner>::value && !detail::is_vector<OptInner>::value
             ) {
                 if (value.empty()) {
                     static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
@@ -835,16 +817,13 @@ namespace reopts {
                 return std::nullopt;
             } else if constexpr (
                 detail::is_vector<T>::value && is_chrono_v<VecElem> &&
-                !detail::is_optional<VecElem>::value &&
-                !detail::is_vector<VecElem>::value
+                !detail::is_optional<VecElem>::value && !detail::is_vector<VecElem>::value
             ) {
                 auto result = parse_member_chrono<Member, VecElem, Char>(value);
                 if (!result) {
                     return result.error();
                 }
-                static_cast<Struct*>(aggregate)->[:Member:].push_back(
-                    std::move(result.value())
-                );
+                static_cast<Struct*>(aggregate)->[:Member:].push_back(std::move(result.value()));
                 return std::nullopt;
             } else if constexpr (
                 is_chrono_v<T> && !detail::is_optional<T>::value && !detail::is_vector<T>::value
@@ -860,10 +839,9 @@ namespace reopts {
                 return std::nullopt;
             } else {
                 static_assert(
-                    !sizeof(T),
-                    "assign_chrono selected for a non-chrono member shape: nested "
-                    "wrappers like optional<vector<...>> are not supported member "
-                    "shapes for any type"
+                    !sizeof(T), "assign_chrono selected for a non-chrono member shape: nested "
+                                "wrappers like optional<vector<...>> are not supported member "
+                                "shapes for any type"
                 );
                 return ParseErrc::InvalidFormat;
             }

@@ -6,6 +6,6 @@ struct S {
 
 int main() {
     char const* argv[] = {"prog"};
-    auto r             = reopts::parse<S>(1, argv);
+    auto        r      = reopts::parse<S>(1, argv);
     (void)r;
 }

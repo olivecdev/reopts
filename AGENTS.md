@@ -19,6 +19,10 @@ users to deserialize command line arguments into a user-defined struct.
 ## Coding style
 
 Rely on `clang-format` and `clang-tidy` to enforce a consistent coding style.
+`clang-format` (LLVM 22, matching the flake) is enforced by the CI `lint`
+job; run it locally before pushing. `clang-tidy` cannot parse P2996, so it
+covers the reflection-free subset only: `sh tools/run-clang-tidy.sh` (clean
+before pushing; reflection TUs rely on GCC `-Werror` instead).
 
 Keep CMake declarative: plain commands and simple `if()`s, no generator-expression
 soup, no metaprogramming. A small stamping helper is fine only where it removes real
@@ -78,7 +82,8 @@ Forbidden:
 - Description of a code block smelling like a latent helper function that needs a name.
 - Performance anecdotes without `docs/bench.md` backing.
 - `//` comments in `tests/` and `fuzz/` (intent lives in names,
-  split cases, helpers, and assertion structure). `//` inside a string
+  split cases, helpers, and assertion structure; mechanical `// namespace`
+  closers from clang-format are exempt). `//` inside a string
   literal is data, not a comment.
 - `docs/*.md` pointers to files that do not exist.
 

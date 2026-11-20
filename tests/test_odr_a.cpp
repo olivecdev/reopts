@@ -5,4 +5,4 @@ namespace reopts_odr {
     parse_in_a(std::span<char const* const> args) {
         return reopts::parse<OdrArgs>(args);
     }
-}
+} // namespace reopts_odr

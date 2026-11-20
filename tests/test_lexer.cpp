@@ -1,5 +1,6 @@
 #include <boost/ut.hpp>
 #include <initializer_list>
+#include <iterator>
 #include <ostream>
 #include <ranges>
 #include <reopts/detail/lexer.hpp>
@@ -13,16 +14,26 @@ namespace {
     using reopts::detail::Token;
 
     template <typename C>
-    static constexpr BasicLexerConfig<C> gnu_cfg() {
+    constexpr BasicLexerConfig<C> gnu_cfg() {
         if constexpr (std::is_same_v<C, char>) {
-            return {.long_prefix = "--", .short_prefix = '-', .param_value_separator = '=', .trailing_delimiter = "--"};
+            return {
+                .long_prefix           = "--",
+                .short_prefix          = '-',
+                .param_value_separator = '=',
+                .trailing_delimiter    = "--"
+            };
         } else {
-            return {.long_prefix = L"--", .short_prefix = L'-', .param_value_separator = L'=', .trailing_delimiter = L"--"};
+            return {
+                .long_prefix           = L"--",
+                .short_prefix          = L'-',
+                .param_value_separator = L'=',
+                .trailing_delimiter    = L"--"
+            };
         }
     }
 
     template <typename C>
-    static constexpr std::basic_string_view<C> no_prefix() {
+    constexpr std::basic_string_view<C> no_prefix() {
         if constexpr (std::is_same_v<C, char>) {
             return std::string_view{"no-"};
         } else {
@@ -39,6 +50,7 @@ namespace {
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -49,9 +61,7 @@ namespace {
         }
 
         template <typename C>
-        static constexpr bool names_equal(
-            std::string_view spec, std::basic_string_view<C> token
-        ) {
+        static constexpr bool names_equal(std::string_view spec, std::basic_string_view<C> token) {
             if (spec.size() != token.size()) {
                 return false;
             }
@@ -68,15 +78,26 @@ namespace {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "--", .short_prefix = '-', .param_value_separator = '=', .trailing_delimiter = ""};
+                return {
+                    .long_prefix           = "--",
+                    .short_prefix          = '-',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = ""
+                };
             } else {
-                return {.long_prefix = L"--", .short_prefix = L'-', .param_value_separator = L'=', .trailing_delimiter = L""};
+                return {
+                    .long_prefix           = L"--",
+                    .short_prefix          = L'-',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L""
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -91,15 +112,26 @@ namespace {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "--", .short_prefix = '\0', .param_value_separator = '=', .trailing_delimiter = "--"};
+                return {
+                    .long_prefix           = "--",
+                    .short_prefix          = '\0',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = "--"
+                };
             } else {
-                return {.long_prefix = L"--", .short_prefix = L'\0', .param_value_separator = L'=', .trailing_delimiter = L"--"};
+                return {
+                    .long_prefix           = L"--",
+                    .short_prefix          = L'\0',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L"--"
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -114,15 +146,26 @@ namespace {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "--", .short_prefix = '-', .param_value_separator = '\0', .trailing_delimiter = "--"};
+                return {
+                    .long_prefix           = "--",
+                    .short_prefix          = '-',
+                    .param_value_separator = '\0',
+                    .trailing_delimiter    = "--"
+                };
             } else {
-                return {.long_prefix = L"--", .short_prefix = L'-', .param_value_separator = L'\0', .trailing_delimiter = L"--"};
+                return {
+                    .long_prefix           = L"--",
+                    .short_prefix          = L'-',
+                    .param_value_separator = L'\0',
+                    .trailing_delimiter    = L"--"
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -137,15 +180,26 @@ namespace {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "++", .short_prefix = '+', .param_value_separator = '=', .trailing_delimiter = ""};
+                return {
+                    .long_prefix           = "++",
+                    .short_prefix          = '+',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = ""
+                };
             } else {
-                return {.long_prefix = L"++", .short_prefix = L'+', .param_value_separator = L'=', .trailing_delimiter = L""};
+                return {
+                    .long_prefix           = L"++",
+                    .short_prefix          = L'+',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L""
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -160,15 +214,26 @@ namespace {
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "", .short_prefix = '-', .param_value_separator = '=', .trailing_delimiter = ""};
+                return {
+                    .long_prefix           = "",
+                    .short_prefix          = '-',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = ""
+                };
             } else {
-                return {.long_prefix = L"", .short_prefix = L'-', .param_value_separator = L'=', .trailing_delimiter = L""};
+                return {
+                    .long_prefix           = L"",
+                    .short_prefix          = L'-',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L""
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -180,22 +245,29 @@ namespace {
     };
 
     struct PowerShellStyle {
-        static constexpr bool single_dash_long_names_without_short_names_or_clustering = true;
-        static constexpr bool colon_separator_with_trailing_delimiter = true;
-        static constexpr bool slash_alias_stays_positional_and_case_preserved_for_parser = true;
-
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "-", .short_prefix = '\0', .param_value_separator = ':', .trailing_delimiter = "--"};
+                return {
+                    .long_prefix           = "-",
+                    .short_prefix          = '\0',
+                    .param_value_separator = ':',
+                    .trailing_delimiter    = "--"
+                };
             } else {
-                return {.long_prefix = L"-", .short_prefix = L'\0', .param_value_separator = L':', .trailing_delimiter = L"--"};
+                return {
+                    .long_prefix           = L"-",
+                    .short_prefix          = L'\0',
+                    .param_value_separator = L':',
+                    .trailing_delimiter    = L"--"
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -207,22 +279,29 @@ namespace {
     };
 
     struct TaskwarriorStyle {
-        static constexpr bool bare_words_id_filters_plus_minus_tags_stay_positional = true;
-        static constexpr bool empty_prefix_colon_separator_splits_pairs_for_parser_classification = true;
-        static constexpr bool attribute_value_mods_with_no_prefix_at_all = true;
-
         template <typename C>
         static constexpr BasicLexerConfig<C> lexer_config() {
             if constexpr (std::is_same_v<C, char>) {
-                return {.long_prefix = "", .short_prefix = '\0', .param_value_separator = ':', .trailing_delimiter = "--"};
+                return {
+                    .long_prefix           = "",
+                    .short_prefix          = '\0',
+                    .param_value_separator = ':',
+                    .trailing_delimiter    = "--"
+                };
             } else {
-                return {.long_prefix = L"", .short_prefix = L'\0', .param_value_separator = L':', .trailing_delimiter = L"--"};
+                return {
+                    .long_prefix           = L"",
+                    .short_prefix          = L'\0',
+                    .param_value_separator = L':',
+                    .trailing_delimiter    = L"--"
+                };
             }
         }
 
         static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
             return std::string(id);
         }
+
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
             return std::wstring(id);
         }
@@ -250,10 +329,10 @@ namespace {
     template <typename Style>
     [[nodiscard]]
     std::vector<Got> collect(std::initializer_list<char const*> argv) {
-        std::vector<char const*>     storage{argv};
-        std::span<char const* const> span{storage.data(), storage.size()};
-        reopts::detail::BasicLexer<char>     lexer{span, Style::template lexer_config<char>()};
-        std::vector<Got>             out;
+        std::vector<char const*>               storage{argv};
+        std::span<char const* const> const     span{storage.data(), storage.size()};
+        reopts::detail::BasicLexer<char> const lexer{span, Style::template lexer_config<char>()};
+        std::vector<Got>                       out;
         for (auto const& tok : lexer) {
             out.push_back(Got{tok.kind, tok.name, tok.value, tok.has_value});
         }
@@ -269,7 +348,7 @@ namespace {
                 }
                 bool found = false;
                 for (auto arg : argv) {
-                    std::string_view view{arg};
+                    std::string_view const view{arg};
                     if (!view.empty() && sv.data() >= view.data() &&
                         sv.data() + sv.size() <= view.data() + view.size()) {
                         found = true;
@@ -283,8 +362,9 @@ namespace {
         }
         return true;
     }
-}
+} // namespace
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int main() {
     using namespace boost::ut;
     using namespace boost::ut::literals;
@@ -292,14 +372,15 @@ int main() {
     using V = std::vector<Got>;
 
     "empty"_test = [] {
-        expect(collect<GnuStyle>({}) == V{});
+        expect(collect<GnuStyle>({}).empty());
         expect(
             collect<GnuStyle>({
                 ""
         }) == V{Got{K::Positional, "", ""}}
         );
-        reopts::detail::BasicLexer<char> lexer{
-            std::span<char const* const>{}, GnuStyle::lexer_config<char>()};
+        reopts::detail::BasicLexer<char> const lexer{
+            std::span<char const* const>{}, GnuStyle::lexer_config<char>()
+        };
         expect(lexer.begin() == std::default_sentinel);
     };
 
@@ -509,7 +590,7 @@ int main() {
     };
 
     "trailing_delimiter_swallowed_and_poisons_rest"_test = [] {
-        expect(collect<GnuStyle>({"--"}) == V{});
+        expect(collect<GnuStyle>({"--"}).empty());
         expect(
             collect<GnuStyle>({
                 "--", "pos1", "--flag"
@@ -715,7 +796,7 @@ int main() {
     };
 
     "powershell_trailing"_test = [] {
-        expect(collect<PowerShellStyle>({"--"}) == V{});
+        expect(collect<PowerShellStyle>({"--"}).empty());
         expect(
             collect<PowerShellStyle>({
                 "--", "-weird", "pos"
@@ -875,7 +956,7 @@ int main() {
     };
 
     "taskwarrior_trailing"_test = [] {
-        expect(collect<TaskwarriorStyle>({"--"}) == V{});
+        expect(collect<TaskwarriorStyle>({"--"}).empty());
         expect(
             collect<TaskwarriorStyle>({
                 "--", "notes"
@@ -977,16 +1058,17 @@ int main() {
         );
     };
 
-    "clustering_invariant_short_prefix_enabled_means_clustering_on_multi_char_shorts_are_clusters"_test = [] {
-        static_assert(GnuStyle::lexer_config<char>().allow_short_clustering());
-        static_assert(SlashStyle::lexer_config<char>().allow_short_clustering());
-        static_assert(NoSepStyle::lexer_config<char>().allow_short_clustering());
-        expect(
-            collect<GnuStyle>({
-                "-abc"
-        }) == V{Got{K::LikelyClusteredShortParam, "abc", ""}}
-        );
-    };
+    "clustering_invariant_short_prefix_enabled_means_clustering_on_multi_char_shorts_are_clusters"_test =
+        [] {
+            static_assert(GnuStyle::lexer_config<char>().allow_short_clustering());
+            static_assert(SlashStyle::lexer_config<char>().allow_short_clustering());
+            static_assert(NoSepStyle::lexer_config<char>().allow_short_clustering());
+            expect(
+                collect<GnuStyle>({
+                    "-abc"
+            }) == V{Got{K::LikelyClusteredShortParam, "abc", ""}}
+            );
+        };
 
     "clustering_invariant_malformed_short_empty_name_before_eq_is_error_holding_argv"_test = [] {
         expect(
@@ -998,22 +1080,26 @@ int main() {
 
     "no_overrun_at_end_single_trailing_option_terminates_cleanly_at_end_of_range"_test = [] {
         {
-            char const*             argv[] = {"--flag"};
-            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            char const*                            argv[] = {"--flag"};
+            reopts::detail::BasicLexer<char> const lexer{
+                std::span(argv), GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             ++it;
             expect(it == std::default_sentinel);
         }
         {
-            char const*             argv[] = {"-abc"};
-            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+            char const*                            argv[] = {"-abc"};
+            reopts::detail::BasicLexer<char> const lexer{
+                std::span(argv), GnuStyle::lexer_config<char>()
+            };
             expect(std::ranges::distance(lexer) == 1);
         }
     };
 
     "no_overrun_at_end_swallowed_delimiter_at_end_yields_no_tokens_not_dangling"_test = [] {
-        expect(collect<GnuStyle>({"--"}) == V{});
+        expect(collect<GnuStyle>({"--"}).empty());
         expect(
             collect<GnuStyle>({
                 "pos", "--"
@@ -1028,21 +1114,21 @@ int main() {
         static_assert(!NoTrailingStyle::lexer_config<char>().allow_trailing_args());
         static_assert(!NoShortStyle::lexer_config<char>().allow_short_names());
         static_assert(NoSepStyle::lexer_config<char>().allow_trailing_args());
-        expect(reopts::detail::is_sv_single_char(std::string_view{"--"}, '-') == false);
-        expect(reopts::detail::is_sv_single_char(std::string_view{"-"}, '-') == true);
-        expect(reopts::detail::is_sv_single_char(std::string_view{""}, '-') == false);
+        expect(!reopts::detail::is_sv_single_char(std::string_view{"--"}, '-'));
+        expect(reopts::detail::is_sv_single_char(std::string_view{"-"}, '-'));
+        expect(!reopts::detail::is_sv_single_char(std::string_view{""}, '-'));
     };
 
     "token_factories"_test = [] {
         constexpr auto pos = Token::positional("hi");
         static_assert(pos.kind == Token::Kind::Positional);
-        static_assert(pos.name == "");
+        static_assert(pos.name.empty());
         static_assert(pos.value == "hi");
         static_assert(!pos.has_value);
         constexpr auto err = Token::error("--bad");
         static_assert(err.kind == Token::Kind::Error);
         static_assert(err.name == "--bad");
-        static_assert(err.value == "");
+        static_assert(err.value.empty());
         static_assert(!err.has_value);
         expect(pos.value == std::string_view{"hi"});
         expect(err.name == std::string_view{"--bad"});
@@ -1052,17 +1138,19 @@ int main() {
 
     "iterator_semantics_empty_range_begin_eq_end"_test = [] {
         {
-            std::span<char const* const> empty;
-            reopts::detail::BasicLexer<char>      lexer{empty, GnuStyle::lexer_config<char>()};
+            std::span<char const* const> const     empty;
+            reopts::detail::BasicLexer<char> const lexer{empty, GnuStyle::lexer_config<char>()};
             expect(lexer.begin() == std::default_sentinel);
         }
     };
 
     "iterator_semantics_single_pass_dereference_arrow_pre_and_post_increment"_test = [] {
         {
-            char const*             argv[] = {"--name=foo", "pos"};
-            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            char const*                            argv[] = {"--name=foo", "pos"};
+            reopts::detail::BasicLexer<char> const lexer{
+                std::span(argv), GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::NamedParam);
             expect((*it).name == std::string_view{"name"});
@@ -1078,9 +1166,11 @@ int main() {
 
     "iterator_semantics_no_lookahead_two_argv_yield_two_tokens_parser_joins"_test = [] {
         {
-            char const*             argv[] = {"--name", "foo"};
-            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            char const*                            argv[] = {"--name", "foo"};
+            reopts::detail::BasicLexer<char> const lexer{
+                std::span(argv), GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it->kind == K::NamedParam);
             expect(it->name == std::string_view{"name"});
             expect(it->value == std::string_view{""});
@@ -1095,9 +1185,12 @@ int main() {
 
     "iterator_semantics_range_for_repeatable_fresh_begin_relexes_from_scratch"_test = [] {
         {
-            char const*             argv[] = {"-abc", "--flag"};
-            reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
-            std::size_t             n1 = 0, n2 = 0;
+            char const*                            argv[] = {"-abc", "--flag"};
+            reopts::detail::BasicLexer<char> const lexer{
+                std::span(argv), GnuStyle::lexer_config<char>()
+            };
+            std::size_t n1 = 0;
+            std::size_t n2 = 0;
             for ([[maybe_unused]]
                  auto const& tok : lexer) {
                 ++n1;
@@ -1106,14 +1199,14 @@ int main() {
                  auto const& tok : lexer) {
                 ++n2;
             }
-            expect(n1 == 2ul);
-            expect(n2 == 2ul);
+            expect(n1 == 2UL);
+            expect(n2 == 2UL);
         }
     };
 
     "iterator_semantics_zero_copy_names_and_values_point_into_argv_storage"_test = [] {
         {
-            std::vector<char const*> argv{"--name=foo", "-v", "pos"};
+            std::vector<char const*> const argv{"--name=foo", "-v", "pos"};
             expect(tokens_alias_argv(argv, collect<GnuStyle>({"--name=foo", "-v", "pos"})));
         }
     };
@@ -1123,15 +1216,15 @@ int main() {
         using WC = wchar_t;
 
         {
-            wchar_t const*                 wargv[] = {L"--name=foo", L"-v", L"pos", L"--", L"-weird"};
-            BasicLexer<WC>                 lexer{std::span(wargv), GnuStyle::lexer_config<WC>()};
+            wchar_t const*       wargv[] = {L"--name=foo", L"-v", L"pos", L"--", L"-weird"};
+            BasicLexer<WC> const lexer{std::span(wargv), GnuStyle::lexer_config<WC>()};
             std::vector<std::wstring_view> names;
             std::size_t                    n = 0;
             for (auto const& tok : lexer) {
                 ++n;
                 names.push_back(tok.name);
             }
-            expect(n == 4ul);
+            expect(n == 4UL);
             expect(names[0] == L"name");
         }
     };
@@ -1140,8 +1233,8 @@ int main() {
         using reopts::detail::BasicWinArgvView;
 
         {
-            BasicWinArgvView<wchar_t>        view{std::wstring_view{L"--a=1 \"b c\" d"}};
-            std::vector<std::wstring_view> parts;
+            BasicWinArgvView<wchar_t> const view{std::wstring_view{L"--a=1 \"b c\" d"}};
+            std::vector<std::wstring_view>  parts;
             for (auto p : view) {
                 parts.push_back(p);
             }
@@ -1154,8 +1247,9 @@ int main() {
         using reopts::detail::WToken;
 
         {
-            BasicCmdlineLexer<wchar_t> lexer{
-                std::wstring_view{L"--name=foo \"b c\""}, GnuStyle::lexer_config<wchar_t>()};
+            BasicCmdlineLexer<wchar_t> const lexer{
+                std::wstring_view{L"--name=foo \"b c\""}, GnuStyle::lexer_config<wchar_t>()
+            };
             expect(std::ranges::distance(lexer) == 2);
             auto it = lexer.begin();
             expect(it->kind == WToken::Kind::NamedParam);
@@ -1168,8 +1262,9 @@ int main() {
 
     "wide_and_cmdline_narrow_raw_path_works_too"_test = [] {
         {
-            reopts::detail::CmdlineLexer lexer{
-                std::string_view{"--name=foo bar"}, GnuStyle::lexer_config<char>()};
+            reopts::detail::CmdlineLexer const lexer{
+                std::string_view{"--name=foo bar"}, GnuStyle::lexer_config<char>()
+            };
             expect(std::ranges::distance(lexer) == 2);
         }
     };
@@ -1183,8 +1278,10 @@ int main() {
         static_assert(std::ranges::input_range<reopts::detail::BasicLexer<char>>);
         static_assert(!std::ranges::forward_range<reopts::detail::BasicLexer<char>>);
 
-        char const*             argv[] = {"--a=1", "--b=2"};
-        reopts::detail::BasicLexer<char> lexer{std::span(argv), GnuStyle::lexer_config<char>()};
+        char const*                            argv[] = {"--a=1", "--b=2"};
+        reopts::detail::BasicLexer<char> const lexer{
+            std::span(argv), GnuStyle::lexer_config<char>()
+        };
         expect(std::ranges::distance(lexer) == 2);
     };
 
@@ -1234,7 +1331,7 @@ int main() {
             for (auto p : BasicWinArgvView<char>{"\"\""}) {
                 parts.emplace_back(p);
             }
-            expect(parts.size() == 1ul);
+            expect(parts.size() == 1UL);
             expect(parts[0].empty());
         }
     };
@@ -1263,7 +1360,7 @@ int main() {
             }
             return out;
         };
-        expect(split("\"a\"\"b\"") == std::vector<std::string>{"a\"b"});
+        expect(split(R"("a""b")") == std::vector<std::string>{"a\"b"});
     };
 
     "cmdline_dequote_backslash_runs_collapse_and_escape_quote"_test = [] {
@@ -1282,9 +1379,10 @@ int main() {
     "cmdline_dequote_classification_sees_dequoted_text"_test = [] {
         using reopts::detail::BasicCmdlineLexer;
         {
-            BasicCmdlineLexer<char> lexer{
-                std::string_view{"--opt=\"a b\""}, GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            BasicCmdlineLexer<char> const lexer{
+                std::string_view{"--opt=\"a b\""}, GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::NamedParam);
             expect(it->name == std::string_view{"opt"});
@@ -1292,9 +1390,10 @@ int main() {
             expect(it->has_value);
         }
         {
-            BasicCmdlineLexer<char> lexer{
-                std::string_view{"a\"b c\"d"}, GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            BasicCmdlineLexer<char> const lexer{
+                std::string_view{"a\"b c\"d"}, GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::Positional);
             expect(it->value == std::string_view{"ab cd"});
@@ -1304,9 +1403,10 @@ int main() {
     "cmdline_dequote_quoted_trailing_delimiter_still_delimits_argv_parity"_test = [] {
         using reopts::detail::BasicCmdlineLexer;
         {
-            BasicCmdlineLexer<char> lexer{
-                std::string_view{"-- \"--\" a"}, GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            BasicCmdlineLexer<char> const lexer{
+                std::string_view{"-- \"--\" a"}, GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::Positional);
             expect(it->value == std::string_view{"--"});
@@ -1320,10 +1420,11 @@ int main() {
     "cmdline_dequote_iterator_copies_keep_dequoted_views_valid_for_lookahead"_test = [] {
         using reopts::detail::BasicCmdlineLexer;
         {
-            BasicCmdlineLexer<char> lexer{
-                std::string_view{"--opt=\"a b\" --flag"}, GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
-            auto                    saved = it;
+            BasicCmdlineLexer<char> const lexer{
+                std::string_view{"--opt=\"a b\" --flag"}, GnuStyle::lexer_config<char>()
+            };
+            auto it    = lexer.begin();
+            auto saved = it;
             ++it;
             expect(saved->kind == K::NamedParam);
             expect(saved->name == std::string_view{"opt"});
@@ -1337,13 +1438,16 @@ int main() {
         using reopts::detail::BasicCmdlineLexer;
         using reopts::detail::BasicWinArgvView;
         {
-            std::string big = "\"" + std::string(2000, 'a') + "\"";
-            BasicWinArgvView<char> view{std::string_view{big}};
-            auto                   vit = view.begin();
+            std::string const big =
+                "\"" + std::string(reopts::detail::kWinTokenMax + 1, 'a') + "\"";
+            BasicWinArgvView<char> const view{std::string_view{big}};
+            auto                         vit = view.begin();
             expect(vit != std::default_sentinel);
             expect(vit.overflow());
-            BasicCmdlineLexer<char> lexer{std::string_view{big}, GnuStyle::lexer_config<char>()};
-            auto                    it = lexer.begin();
+            BasicCmdlineLexer<char> const lexer{
+                std::string_view{big}, GnuStyle::lexer_config<char>()
+            };
+            auto it = lexer.begin();
             expect(it != std::default_sentinel);
             expect(it->kind == K::Error);
             expect(it->has_value);

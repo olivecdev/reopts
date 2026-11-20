@@ -1,3 +1,14 @@
+# Project style owns these, not the linter: `#pragma once` is mandated,
+# STL-style naming and single-letter math locals are idiomatic, east-const is
+# required (the qualified-auto fix suggests west-const), and positional init of
+# local aggregates matches declaration order. Bounds are enforced by explicit
+# preconditions (fuzz- and sanitizer-verified); `.at()` would throw and GSL is
+# unavailable. Only test/fuzz mains throw (allocation failure terminates by
+# design); the library itself has no throwing paths. misc-include-cleaner is
+# unreliable here: it contradicts itself across TUs sharing one header and
+# flags template-context uses of directly-included declarations. Test-local
+# argv fixtures decay into spans immediately; spelling them as `std::array`
+# only trades that check for a size literal somewhere else.
 Checks: '*,
   -abseil-*,
   -altera-*,
@@ -13,33 +24,23 @@ Checks: '*,
   -openmp-*,
   -zircon-*,
   -*-avoid-do-while,
-  -*-trailing-return-type'
+  -*-trailing-return-type,
+  -portability-avoid-pragma-once,
+  -readability-identifier-naming,
+  -readability-identifier-length,
+  -readability-qualified-auto,
+  -modernize-use-designated-initializers,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-avoid-c-arrays,
+  -hicpp-avoid-c-arrays,
+  -modernize-avoid-c-arrays,
+  -bugprone-exception-escape,
+  -misc-include-cleaner'
 
 CheckOptions:
   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
-  # More typing, discouraging usage of private members.
-  readability-identifier-naming.PrivateMemberCase: lower_case
-  readability-identifier-naming.PrivateMemberSuffix: _
-  readability-identifier-naming.PrivateMethodCase: lower_case
-  readability-identifier-naming.ProtectedMemberCase: lower_case
-  readability-identifier-naming.ProtectedMemberSuffix: _
-  readability-identifier-naming.ProtectedMethodCase: lower_case
-  readability-identifier-naming.PublicMemberCase: lower_case
-  readability-identifier-naming.PublicMethodCase: lower_case
-  readability-identifier-naming.FunctionCase: lower_case
-  readability-identifier-naming.VariableCase: lower_case
-  readability-identifier-naming.NamespaceCase: lower_case
-
-  readability-identifier-naming.EnumCase: CamelCase
-  readability-identifier-naming.ClassCase: CamelCase
-  readability-identifier-naming.StructCase: CamelCase
-  readability-identifier-naming.TemplateParamterCase: CamelCase
-  readability-identifier-naming.ConstantCase: CamelCase
-
-  # Short conventional names are acceptable (those are regexes, not lists)
-  readability-identifier-length.IgnoredExceptionVariableNames: ^(err|e|x|ex)$
-  readability-identifier-length.IgnoredVariableNames: ^(err|fd|h|hr|it|ok|res|cb)$
-  readability-identifier-length.IgnoredParameterNames: ^(err|fd|h|hr|it|ok|res|cb)$
 
 # Regex for which headers clang-tidy should emit warnings. It always emits warnings from .cpp files.
 HeaderFilterRegex: '.*hpp$'

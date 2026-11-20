@@ -82,21 +82,43 @@ namespace reopts {
     std::basic_string<Char> message(BasicParseError<Char> const& err) {
         std::string_view phrase;
         switch (err.code) {
-            case ParseErrc::NoArguments:               phrase = "no arguments provided"; break;
-            case ParseErrc::MissingRequiredParam:     phrase = "missing required parameter"; break;
-            case ParseErrc::InvalidParam:             phrase = "unknown parameter"; break;
-            case ParseErrc::InvalidSubcommand:        phrase = "unknown subcommand"; break;
-            case ParseErrc::InvalidFormat:            phrase = "invalid value for"; break;
-            case ParseErrc::InvalidChoice:            phrase = "invalid choice for"; break;
-            case ParseErrc::EmptyValue:               phrase = "empty value for"; break;
-            case ParseErrc::TrailingArgsNotSupported: phrase = "trailing arguments not supported"; break;
-            case ParseErrc::NoKVSeparator:       phrase = "missing key/value separator"; break;
-            case ParseErrc::MissingParamPrefix:     phrase = "missing parameter prefix"; break;
-            // Conservative default for a fabricated out-of-range code. Note:
-            // adding `default` silences `-Wswitch` exhaustiveness checking,
-            // so new enumerators will not warn here — accepted tradeoff so
-            // `message()` never renders an empty phrase.
-            default:                                phrase = "error"; break;
+        case ParseErrc::NoArguments:
+            phrase = "no arguments provided";
+            break;
+        case ParseErrc::MissingRequiredParam:
+            phrase = "missing required parameter";
+            break;
+        case ParseErrc::InvalidParam:
+            phrase = "unknown parameter";
+            break;
+        case ParseErrc::InvalidSubcommand:
+            phrase = "unknown subcommand";
+            break;
+        case ParseErrc::InvalidFormat:
+            phrase = "invalid value for";
+            break;
+        case ParseErrc::InvalidChoice:
+            phrase = "invalid choice for";
+            break;
+        case ParseErrc::EmptyValue:
+            phrase = "empty value for";
+            break;
+        case ParseErrc::TrailingArgsNotSupported:
+            phrase = "trailing arguments not supported";
+            break;
+        case ParseErrc::NoKVSeparator:
+            phrase = "missing key/value separator";
+            break;
+        case ParseErrc::MissingParamPrefix:
+            phrase = "missing parameter prefix";
+            break;
+        // Conservative default for a fabricated out-of-range code. Note:
+        // adding `default` silences `-Wswitch` exhaustiveness checking,
+        // so new enumerators will not warn here — accepted tradeoff so
+        // `message()` never renders an empty phrase.
+        default:
+            phrase = "error";
+            break;
         }
         std::basic_string<Char> out;
         out.reserve(phrase.size() + err.argv.size() + 3);
@@ -118,7 +140,7 @@ namespace reopts {
     /// already holds `argv[0]` at the call site.
     template <typename T, typename Char>
     struct Parsed {
-        T                                value;
+        T                            value;
         std::basic_string_view<Char> prog;
     };
 
@@ -222,16 +244,13 @@ namespace reopts {
         // can name it without the include. The chrono member's format is
         // read constevally from its annotation (no signature change).
         template <typename Struct, std::meta::info Member, typename Char>
-        std::optional<ParseErrc> assign_chrono(
-            void* aggregate, std::basic_string_view<Char> value, bool negated
-        );
+        std::optional<ParseErrc>
+        assign_chrono(void* aggregate, std::basic_string_view<Char> value, bool negated);
 
         /// ASCII-only equality between a narrow spec name and a possibly wide
         /// token; keeps wide matching allocation-free (ADR-002).
         template <typename Char>
-        static constexpr bool ascii_equal(
-            std::string_view sv, std::basic_string_view<Char> wide
-        ) {
+        static constexpr bool ascii_equal(std::string_view sv, std::basic_string_view<Char> wide) {
             if (sv.size() != wide.size()) {
                 return false;
             }
@@ -244,18 +263,16 @@ namespace reopts {
         }
 
         template <typename Char>
-        static constexpr bool ascii_equal_cstr(
-            char const* narrow, std::basic_string_view<Char> wide
-        ) {
+        static constexpr bool
+        ascii_equal_cstr(char const* narrow, std::basic_string_view<Char> wide) {
             return ascii_equal(std::string_view{narrow}, wide);
         }
 
         /// Copy ASCII-only wide text into a narrow stack buffer (no heap).
         /// Returns false when any char is non-ASCII or the buffer is too small.
         template <typename Char, std::size_t N>
-        static constexpr bool narrow_copy(
-            std::basic_string_view<Char> src, char (&dst)[N], std::size_t& out_len
-        ) {
+        static constexpr bool
+        narrow_copy(std::basic_string_view<Char> src, char (&dst)[N], std::size_t& out_len) {
             if (src.size() >= N) {
                 return false;
             }
@@ -328,11 +345,12 @@ namespace reopts {
             auto eq = [](std::basic_string_view<Char> a, char const* b) constexpr {
                 return detail::ascii_equal_cstr(b, a);
             };
-            if (eq(str, "true") || eq(str, "1") || eq(str, "yes") || eq(str, "on") || eq(str, "y")) {
+            if (eq(str, "true") || eq(str, "1") || eq(str, "yes") || eq(str, "on") ||
+                eq(str, "y")) {
                 return true;
             } else if (
-                eq(str, "false") || eq(str, "0") || eq(str, "no") || eq(str, "off") ||
-                eq(str, "n")) {
+                eq(str, "false") || eq(str, "0") || eq(str, "no") || eq(str, "off") || eq(str, "n")
+            ) {
                 return false;
             } else {
                 return std::unexpected(ParseErrc::InvalidFormat);
@@ -441,50 +459,50 @@ namespace reopts {
         /// storage; wide matching widens ASCII. `func` is per-`Char`.
         template <typename Char>
         struct BasicParamSpec {
-            std::string_view            name;
+            std::string_view                  name;
             // Short option chars (`-abc`) packed into one immortal string;
             // empty when the member declares no `[[=Short]]`. Single-dash
             // namespace: matched one char at a time, wide tokens via ASCII
             // widening of the narrow char.
-            std::string_view            short_names;
+            std::string_view                  short_names;
             // Alternate long spellings (`--verbose`), each borrowing immortal
             // storage; empty when no `[[=Alternate]]`.
             std::span<std::string_view const> alt_names;
-            bool                        is_required;
-            bool                        is_counter;
+            bool                              is_required;
+            bool                              is_counter;
             // False for presence-only params (plain bool flags, counters):
             // bare presence carries the value, `=value` is rejected, and the
             // parser never consumes a following argument as the value.
-            bool                        takes_value;
+            bool                              takes_value;
             // True for `[[=Explicit]]` bools: singles/longs accept values, but
             // in short clusters they behave as presence-only (bundles stay
             // bundles; use `-s=false` or the long form for explicit values).
-            bool                        explicit_bool;
+            bool                              explicit_bool;
             // Synthesized negated spelling (`no-<name>`) for
             // `[[=Negatable]]` bools; empty when N/A. Narrow immortal
             // storage like `name`; wide tokens match via ASCII widening.
-            std::string_view            negated_name;
+            std::string_view                  negated_name;
             // True for span members capturing the `--` remainder. Such specs
             // never match (empty name, skipped in positional fill); the span
             // is assigned directly post-parse.
-            bool                        is_span;
+            bool                              is_span;
             // True for the subcommand slot (`std::variant<...>` member). Such
             // specs never match a flag (the slot has no spellings of its own);
             // the first positional token dispatches instead, and the remainder
             // is parsed recursively as the alternative.
-            bool                        is_subcommand;
+            bool                              is_subcommand;
             // True for vector specs: each occurrence appends instead of
             // overwriting. Named repeats accumulate across matches; a
             // positional vector is never marked seen, so it keeps consuming
             // every positional from its declaration order onward (strict
             // order: positionals must appear in struct order).
-            bool                        repeating;
+            bool                              repeating;
             // Display label for positional members (the cli-case identifier),
             // kept separate from `name`: `is_positional()` depends on `name`
             // being empty, so the label must not reuse it.
             // Borrowed in the narrow `MissingRequiredParam` error; the wide
             // path stays empty by design (nothing to borrow from).
-            std::string_view            positional_label;
+            std::string_view                  positional_label;
             std::optional<ParseErrc> (*func)(
                 void* aggregate, std::basic_string_view<Char> value, bool negated
             ) = nullptr;
@@ -535,9 +553,9 @@ namespace reopts {
         std::optional<ParseErrc> assign_append(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
-            using Vec    = typename[:type_of(Member):];
-            using Elem   = typename Vec::value_type;
-            auto result  = parse_value<Elem, Char>(value);
+            using Vec   = typename[:type_of(Member):];
+            using Elem  = typename Vec::value_type;
+            auto result = parse_value<Elem, Char>(value);
             if (!result) {
                 return result.error();
             }
@@ -560,9 +578,8 @@ namespace reopts {
         // decides; this one func serves both. Works for `bool` and
         // `std::optional<bool>` (engages with the decided value).
         template <typename Struct, std::meta::info Member, typename Char>
-        std::optional<ParseErrc> assign_flag(
-            void* aggregate, std::basic_string_view<Char>, bool negated
-        ) {
+        std::optional<ParseErrc>
+        assign_flag(void* aggregate, std::basic_string_view<Char>, bool negated) {
             static_cast<Struct*>(aggregate)->[:Member:] = !negated;
             return std::nullopt;
         }
@@ -571,9 +588,8 @@ namespace reopts {
         // `false` when negated), an attached or spaced value parses as a
         // bool literal.
         template <typename Struct, std::meta::info Member, typename Char>
-        std::optional<ParseErrc> assign_explicit_bool(
-            void* aggregate, std::basic_string_view<Char> value, bool negated
-        ) {
+        std::optional<ParseErrc>
+        assign_explicit_bool(void* aggregate, std::basic_string_view<Char> value, bool negated) {
             if (value.empty()) {
                 return assign_flag<Struct, Member, Char>(aggregate, value, negated);
             }
@@ -594,13 +610,12 @@ namespace reopts {
                 return &assign_counter<Struct, Member, Char>;
             } else if constexpr (
                 is_bool_flag<MemberType>::value && !has_explicit_value(Member) &&
-                !is_positional(Member)) {
+                !is_positional(Member)
+            ) {
                 return &assign_flag<Struct, Member, Char>;
             } else if constexpr (has_explicit_value(Member)) {
                 return &assign_explicit_bool<Struct, Member, Char>;
-            } else if constexpr (
-                is_vector<MemberType>::value && !is_chrono_v<MemberType>
-            ) {
+            } else if constexpr (is_vector<MemberType>::value && !is_chrono_v<MemberType>) {
                 return &assign_append<Struct, Member, Char>;
             } else if constexpr (is_chrono_v<MemberType>) {
                 return &assign_chrono<Struct, Member, Char>;
@@ -668,9 +683,9 @@ namespace reopts {
                 std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Short));
             bool ok = true;
             template for (constexpr auto a : found) {
-                char c         = std::meta::extract<Short>(a).name;
-                bool alpha     = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-                ok             = ok && alpha;
+                char c     = std::meta::extract<Short>(a).name;
+                bool alpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+                ok         = ok && alpha;
             }
             return ok;
         }
@@ -689,25 +704,24 @@ namespace reopts {
                 "delimiter; this CLI style offers none"
             );
             static_assert(
-                !is_positional(Member) && !is_counter(Member) &&
-                    !has_explicit_value(Member) && !is_negatable(Member) &&
-                    !has_short_names(Member) && !has_alt_names(Member),
+                !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
+                    !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
-                .name         = std::string_view{},
-                .short_names  = std::string_view{},
-                .alt_names    = {},
-                .is_required  = false,
-                .is_counter   = false,
-                .takes_value  = false,
-                .explicit_bool = false,
-                .negated_name = std::string_view{},
-                .is_span      = true,
-                .is_subcommand = false,
-                .repeating    = false,
+                .name             = std::string_view{},
+                .short_names      = std::string_view{},
+                .alt_names        = {},
+                .is_required      = false,
+                .is_counter       = false,
+                .takes_value      = false,
+                .explicit_bool    = false,
+                .negated_name     = std::string_view{},
+                .is_span          = true,
+                .is_subcommand    = false,
+                .repeating        = false,
                 .positional_label = std::string_view{},
-                .func         = &assign_span_capture<Struct, Member, Char>,
+                .func             = &assign_span_capture<Struct, Member, Char>,
             };
         }
 
@@ -726,36 +740,34 @@ namespace reopts {
             if constexpr (!ForHelp) {
                 func = select_setter<Struct, Member, Char>();
             }
-            constexpr bool boolean = is_bool_flag<MemberType>::value;
+            constexpr bool boolean        = is_bool_flag<MemberType>::value;
             constexpr bool explicit_value = has_explicit_value(Member);
-            constexpr bool negatable = is_negatable(Member);
+            constexpr bool negatable      = is_negatable(Member);
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
                 static_assert(
                     !explicit_value,
                     "Positional bools already take values; ExplicitValue is meaningless"
                 );
-                static_assert(
-                    !negatable, "Positional params have no name to negate"
-                );
+                static_assert(!negatable, "Positional params have no name to negate");
                 static_assert(
                     !has_short_names(Member) && !has_alt_names(Member),
                     "Positional params have no name to shorten or alias"
                 );
                 return BasicParamSpec<Char>{
-                    .name        = std::string_view{},
-                    .short_names = std::string_view{},
-                    .alt_names = {},
-                    .is_required = is_required_member_v<MemberType>,
-                    .is_counter  = false,
-                    .takes_value = true,
-                    .explicit_bool = false,
-                    .negated_name = std::string_view{},
-                    .is_span     = false,
-                    .is_subcommand = false,
-                    .repeating    = is_vector<MemberType>::value,
+                    .name             = std::string_view{},
+                    .short_names      = std::string_view{},
+                    .alt_names        = {},
+                    .is_required      = is_required_member_v<MemberType>,
+                    .is_counter       = false,
+                    .takes_value      = true,
+                    .explicit_bool    = false,
+                    .negated_name     = std::string_view{},
+                    .is_span          = false,
+                    .is_subcommand    = false,
+                    .repeating        = is_vector<MemberType>::value,
                     .positional_label = cli_name_of<Style, Member>(),
-                    .func        = func,
+                    .func             = func,
                 };
             } else {
                 if constexpr (counter) {
@@ -770,20 +782,20 @@ namespace reopts {
                 // Vectors: repeated named options accumulate.
                 constexpr bool flag = boolean && !explicit_value;
                 return BasicParamSpec<Char>{
-                    .name        = cli_name_of<Style, Member>(),
-                    .short_names = short_names_of<Member>(),
-                    .alt_names = alt_names_of<Member>(),
-                    .is_required = is_required_member_v<MemberType> && !counter,
-                    .is_counter  = counter,
-                    .takes_value = !flag && !counter,
+                    .name          = cli_name_of<Style, Member>(),
+                    .short_names   = short_names_of<Member>(),
+                    .alt_names     = alt_names_of<Member>(),
+                    .is_required   = is_required_member_v<MemberType> && !counter,
+                    .is_counter    = counter,
+                    .takes_value   = !flag && !counter,
                     .explicit_bool = explicit_value,
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
-                    .is_span = false,
-                    .is_subcommand = false,
-                    .repeating = is_vector<MemberType>::value,
+                    .is_span          = false,
+                    .is_subcommand    = false,
+                    .repeating        = is_vector<MemberType>::value,
                     .positional_label = std::string_view{},
-                    .func = func,
+                    .func             = func,
                 };
             }
         }
@@ -794,11 +806,11 @@ namespace reopts {
             bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec_sub(std::true_type /*is_subcommand*/) {
             static_assert(
-                !is_positional(Member) && !is_counter(Member) &&
-                    !has_explicit_value(Member) && !is_negatable(Member) &&
-                    !has_short_names(Member) && !has_alt_names(Member) &&
+                !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
+                    !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
                     !has_format(Member),
-                "subcommand variants take no param annotations; annotate the alternative structs instead"
+                "subcommand variants take no param annotations; annotate the alternative structs "
+                "instead"
             );
             static_assert(
                 subcommand_slot_names_valid<Style, Member>(), subcommand_slot_msg<Style, Member>()
@@ -809,19 +821,19 @@ namespace reopts {
             // The spec never matches a flag (all matching skips it); the
             // first positional token dispatches instead.
             return BasicParamSpec<Char>{
-                .name         = cli_name_of<Style, Member>(),
-                .short_names  = std::string_view{},
-                .alt_names    = {},
-                .is_required  = is_required_member_v<MemberType>,
-                .is_counter   = false,
-                .takes_value  = false,
-                .explicit_bool = false,
-                .negated_name = std::string_view{},
-                .is_span      = false,
-                .is_subcommand = true,
-                .repeating    = false,
+                .name             = cli_name_of<Style, Member>(),
+                .short_names      = std::string_view{},
+                .alt_names        = {},
+                .is_required      = is_required_member_v<MemberType>,
+                .is_counter       = false,
+                .takes_value      = false,
+                .explicit_bool    = false,
+                .negated_name     = std::string_view{},
+                .is_span          = false,
+                .is_subcommand    = true,
+                .repeating        = false,
                 .positional_label = std::string_view{},
-                .func         = nullptr,
+                .func             = nullptr,
             };
         }
 
@@ -839,15 +851,13 @@ namespace reopts {
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
         consteval BasicParamSpec<Char> make_spec() {
-            using MemberType       = typename[:type_of(Member):];
-            constexpr bool boolean = is_bool_flag<MemberType>::value;
+            using MemberType              = typename[:type_of(Member):];
+            constexpr bool boolean        = is_bool_flag<MemberType>::value;
             constexpr bool explicit_value = has_explicit_value(Member);
-            constexpr bool negatable = is_negatable(Member);
-            constexpr bool chrono_member = is_chrono_v<MemberType>;
+            constexpr bool negatable      = is_negatable(Member);
+            constexpr bool chrono_member  = is_chrono_v<MemberType>;
             // Validate the schema before routing; messages name the offender.
-            static_assert(
-                std::meta::has_identifier(Member), anonymous_member_msg<Struct>()
-            );
+            static_assert(std::meta::has_identifier(Member), anonymous_member_msg<Struct>());
             // Only accessible direct non-static data members form the schema;
             // hidden members fail instead of vanishing (ADR-005).
             static_assert(
@@ -876,12 +886,8 @@ namespace reopts {
                 member_alt_spellings_valid<Style, Member>(), bad_member_alt_msg<Style, Member>()
             );
             // Annotation payloads: at most one, no embedded NUL.
-            static_assert(
-                format_annotations_valid<Member>(), format_msg<Member>()
-            );
-            static_assert(
-                help_annotations_valid<Member>(), help_msg<Member>()
-            );
+            static_assert(format_annotations_valid<Member>(), format_msg<Member>());
+            static_assert(help_annotations_valid<Member>(), help_msg<Member>());
             static_assert(
                 !explicit_value || boolean,
                 "ExplicitValue applies only to bool (or optional<bool>) members"
@@ -894,8 +900,7 @@ namespace reopts {
                 "include <reopts/chrono.hpp>)"
             );
             static_assert(
-                !negatable || boolean,
-                "Negatable applies only to bool (or optional<bool>) members"
+                !negatable || boolean, "Negatable applies only to bool (or optional<bool>) members"
             );
             static_assert(
                 !negatable || !Style::template negation_prefix<char>().empty(),
@@ -912,13 +917,13 @@ namespace reopts {
             );
             // Alternates are long spellings: they need a long prefix.
             static_assert(
-                !has_alt_names(Member) ||
-                    !Style::template lexer_config<char>().long_prefix.empty(),
+                !has_alt_names(Member) || !Style::template lexer_config<char>().long_prefix.empty(),
                 "Alternate spellings are long options and need a style with a long prefix"
             );
             static_assert(
                 !has_short_names(Member) || short_chars_valid<Member>(),
-                "Short option chars must be ASCII letters (digits never match standalone; use a long option)"
+                "Short option chars must be ASCII letters (digits never match standalone; use a "
+                "long option)"
             );
             // A span-typed member must be a usable trailing span for this
             // caller (ADR-004).
@@ -938,9 +943,9 @@ namespace reopts {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
-            constexpr std::size_t         N = members.size();
+            constexpr std::size_t               N = members.size();
             std::array<BasicParamSpec<Char>, N> specs{};
-            std::size_t                   i = 0;
+            std::size_t                         i = 0;
             template for (constexpr auto member : members) {
                 specs[i++] = make_spec<Struct, Style, member, Char>();
             }
@@ -952,13 +957,13 @@ namespace reopts {
         // Error-only, no allocation.
         template <typename Char, typename Fn>
         constexpr std::size_t walk_dequoted(std::basic_string_view<Char> raw, Fn&& emit) {
-            auto const  quote = static_cast<Char>('"');
-            auto const  slash = static_cast<Char>('\\');
-            std::size_t out   = 0;
-            std::size_t i     = 0;
-            std::size_t n     = raw.size();
+            auto const  quote     = static_cast<Char>('"');
+            auto const  slash     = static_cast<Char>('\\');
+            std::size_t out       = 0;
+            std::size_t i         = 0;
+            std::size_t n         = raw.size();
             bool        in_quotes = false;
-            auto        put = [&](std::size_t begin, std::size_t end) {
+            auto        put       = [&](std::size_t begin, std::size_t end) {
                 emit(out, raw[begin], begin, end);
                 ++out;
             };
@@ -1010,28 +1015,24 @@ namespace reopts {
         }
 
         template <typename Char>
-        constexpr std::basic_string_view<Char> raw_dequoted_range(
-            std::basic_string_view<Char> raw, std::size_t begin, std::size_t end
-        ) {
+        constexpr std::basic_string_view<Char>
+        raw_dequoted_range(std::basic_string_view<Char> raw, std::size_t begin, std::size_t end) {
             if (begin >= end) {
                 return {};
             }
-            std::size_t total = 0;
-            std::size_t rb    = 0;
-            std::size_t re    = 0;
+            std::size_t total       = 0;
+            std::size_t rb          = 0;
+            std::size_t re          = 0;
             bool        begin_found = false;
-            total = walk_dequoted(
-                raw,
-                [&](std::size_t out, Char, std::size_t b, std::size_t e) {
-                    if (out == begin) {
-                        rb          = b;
-                        begin_found = true;
-                    }
-                    if (out + 1 == end) {
-                        re = e;
-                    }
+            total = walk_dequoted(raw, [&](std::size_t out, Char, std::size_t b, std::size_t e) {
+                if (out == begin) {
+                    rb          = b;
+                    begin_found = true;
                 }
-            );
+                if (out + 1 == end) {
+                    re = e;
+                }
+            });
             if (!begin_found || end > total) {
                 return {};
             }
@@ -1039,31 +1040,27 @@ namespace reopts {
         }
 
         template <typename Char>
-        constexpr std::basic_string_view<Char> raw_dequoted_name(
-            std::basic_string_view<Char> raw, std::size_t start, Char separator
-        ) {
+        constexpr std::basic_string_view<Char>
+        raw_dequoted_name(std::basic_string_view<Char> raw, std::size_t start, Char separator) {
             std::size_t rb      = 0;
             std::size_t re      = 0;
             bool        started = false;
             bool        ended   = false;
-            walk_dequoted(
-                raw,
-                [&](std::size_t out, Char c, std::size_t b, std::size_t e) {
-                    if (out < start || ended) {
-                        return;
-                    }
-                    if (!started) {
-                        started = true;
-                        rb      = b;
-                        re      = b;
-                    }
-                    if (c == separator) {
-                        ended = true;
-                        return;
-                    }
-                    re = e;
+            walk_dequoted(raw, [&](std::size_t out, Char c, std::size_t b, std::size_t e) {
+                if (out < start || ended) {
+                    return;
                 }
-            );
+                if (!started) {
+                    started = true;
+                    rb      = b;
+                    re      = b;
+                }
+                if (c == separator) {
+                    ended = true;
+                    return;
+                }
+                re = e;
+            });
             if (!started) {
                 return {};
             }
@@ -1154,14 +1151,13 @@ namespace reopts {
         // own single-char namespace: only short-vs-short collisions
         // matter (`-v` vs `--v` are different spellings), matched exactly.
         template <typename Style, typename Char>
-        consteval bool spec_spellings_overlap(
-            BasicParamSpec<Char> const& a, BasicParamSpec<Char> const& b
-        ) {
+        consteval bool
+        spec_spellings_overlap(BasicParamSpec<Char> const& a, BasicParamSpec<Char> const& b) {
             auto eq = [](std::string_view x, std::string_view y) constexpr {
                 return !x.empty() && Style::template names_equal<char>(x, y);
             };
-            if (eq(a.name, b.name) || eq(a.name, b.negated_name) ||
-                eq(a.negated_name, b.name) || eq(a.negated_name, b.negated_name)) {
+            if (eq(a.name, b.name) || eq(a.name, b.negated_name) || eq(a.negated_name, b.name) ||
+                eq(a.negated_name, b.negated_name)) {
                 return true;
             }
             for (char c : a.short_names) {
@@ -1188,9 +1184,7 @@ namespace reopts {
         }
 
         template <typename Char, std::size_t N>
-        consteval bool has_shadowed_positional(
-            std::array<BasicParamSpec<Char>, N> const& specs
-        ) {
+        consteval bool has_shadowed_positional(std::array<BasicParamSpec<Char>, N> const& specs) {
             // A repeating positional consumes every positional from its
             // order onward, so any fillable positional after one (span
             // members excluded — they capture the `--` remainder, never
@@ -1212,9 +1206,7 @@ namespace reopts {
         // the `--` remainder, never the positional fill). Gates top-level
         // positionals alongside a subcommand variant.
         template <typename Char, std::size_t N>
-        consteval bool has_fillable_positional(
-            std::array<BasicParamSpec<Char>, N> const& specs
-        ) {
+        consteval bool has_fillable_positional(std::array<BasicParamSpec<Char>, N> const& specs) {
             for (std::size_t i = 0; i < N; ++i) {
                 if (specs[i].is_positional() && !specs[i].is_span) {
                     return true;
@@ -1224,9 +1216,7 @@ namespace reopts {
         }
 
         template <typename Style, typename Char, std::size_t N>
-        consteval bool has_duplicate_spellings(
-            std::array<BasicParamSpec<Char>, N> const& specs
-        ) {
+        consteval bool has_duplicate_spellings(std::array<BasicParamSpec<Char>, N> const& specs) {
             // Subcommand slots carry the member name for missing-required
             // errors but own no spellings; dispatch matches alternatives,
             // never the slot itself.
@@ -1251,15 +1241,13 @@ namespace reopts {
         // inside `parse_struct_impl` — can name it.
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
-            std::basic_string_view<Char> tok,
-            std::span<Char const* const> rest,
+            std::basic_string_view<Char> tok, std::span<Char const* const> rest,
             BasicLexerConfig<Char> cfg
         );
 
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
-            std::basic_string_view<Char> tok,
-            std::basic_string_view<Char> rest,
+            std::basic_string_view<Char> tok, std::basic_string_view<Char> rest,
             BasicLexerConfig<Char> cfg
         );
 
@@ -1271,17 +1259,14 @@ namespace reopts {
         // lexer-agnostic past this point.
         template <typename Char>
         struct SubcommandRemainder {
-            std::span<Char const* const>   args{};
+            std::span<Char const* const> args{};
             std::basic_string_view<Char> cmdline{};
             bool                         from_cmdline = false;
         };
 
         template <typename Char>
         using SubcommandDispatch = std::optional<BasicParseError<Char>> (*)(
-            void*,
-            std::basic_string_view<Char>,
-            SubcommandRemainder<Char>,
-            BasicLexerConfig<Char>
+            void*, std::basic_string_view<Char>, SubcommandRemainder<Char>, BasicLexerConfig<Char>
         );
 
         // Per-struct subcommand glue, called at most once per parse
@@ -1291,22 +1276,15 @@ namespace reopts {
         // whole token loop.
         template <typename Struct, typename Style, typename Char>
         std::optional<BasicParseError<Char>> dispatch_subcommand_slot(
-            void* aggregate,
-            std::basic_string_view<Char> name,
-            SubcommandRemainder<Char> remainder,
+            void* aggregate, std::basic_string_view<Char> name, SubcommandRemainder<Char> remainder,
             BasicLexerConfig<Char> cfg
         ) {
             constexpr auto slot = detail::subcommand_member_of<Struct>();
-            using Variant =
-                typename detail::subcommand_variant_of<typename[:type_of(slot):]>::
-                    type;
-            auto sub = remainder.from_cmdline
-                ? detail::parse_variant_alt<Variant, Style, Char>(
-                      name, remainder.cmdline, cfg
-                  )
-                : detail::parse_variant_alt<Variant, Style, Char>(
-                      name, remainder.args, cfg
-                  );
+            using Variant = typename detail::subcommand_variant_of<typename[:type_of(slot):]>::type;
+            auto sub =
+                remainder.from_cmdline ?
+                    detail::parse_variant_alt<Variant, Style, Char>(name, remainder.cmdline, cfg) :
+                    detail::parse_variant_alt<Variant, Style, Char>(name, remainder.args, cfg);
             if (!sub) {
                 return BasicParseError<Char>{sub.error().code, sub.error().argv};
             }
@@ -1320,15 +1298,9 @@ namespace reopts {
         // See ADR-008.
         template <typename Char, typename Lex>
         std::optional<BasicParseError<Char>> parse_loop(
-            Lex lexer,
-            std::span<detail::BasicParamSpec<Char> const> specs,
-            void* aggregate,
-            std::span<bool> seen,
-            BasicLexerConfig<Char> cfg,
-            std::size_t arg_count,
-            bool require_args,
-            bool has_span,
-            detail::SubcommandDispatch<Char> dispatch_subcommand,
+            Lex lexer, std::span<detail::BasicParamSpec<Char> const> specs, void* aggregate,
+            std::span<bool> seen, BasicLexerConfig<Char> cfg, std::size_t arg_count,
+            bool require_args, bool has_span, detail::SubcommandDispatch<Char> dispatch_subcommand,
             bool (*names_equal)(std::string_view, std::basic_string_view<Char>)
         ) {
             // The top-level invocation needs at least the program name, but
@@ -1400,7 +1372,7 @@ namespace reopts {
                 return specs.size();
             };
             for (auto it = lexer.begin(); it != lexer.end(); ++it) {
-                detail::BasicToken<Char> token = *it;
+                detail::BasicToken<Char>     token = *it;
                 // Saved before any lookahead can advance/reuse the iterator
                 // buffer; cmdline errors map back into this caller slice.
                 std::basic_string_view<Char> raw_token{};
@@ -1428,16 +1400,15 @@ namespace reopts {
                 // value. `has_val` and `err` let clusters override the
                 // token's own flags/views. Returns the error to propagate,
                 // if any (else the caller `continue`s the outer token loop).
-                auto map_error = [&](BasicParseError<Char> e,
-                                     std::size_t subject_offset,
+                auto map_error = [&](BasicParseError<Char> e, std::size_t subject_offset,
                                      std::size_t subject_len) {
-                    if constexpr (std::is_same_v<
-                                      Lex, detail::BasicCmdlineLexer<Char>>) {
-                        auto mapped = subject_len == std::basic_string_view<Char>::npos
-                            ? raw_name(subject_offset)
-                            : detail::raw_dequoted_range<Char>(
-                                  raw_token, subject_offset, subject_offset + subject_len
-                              );
+                    if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                        auto mapped =
+                            subject_len == std::basic_string_view<Char>::npos ?
+                                raw_name(subject_offset) :
+                                detail::raw_dequoted_range<Char>(
+                                    raw_token, subject_offset, subject_offset + subject_len
+                                );
                         if (mapped.empty() && !e.argv.empty()) {
                             mapped = raw_token;
                         }
@@ -1445,12 +1416,10 @@ namespace reopts {
                     }
                     return e;
                 };
-                auto deliver = [&](std::size_t idx,
-                                    bool negated,
-                                    std::basic_string_view<Char> val,
-                                    bool has_val,
-                                    std::basic_string_view<Char> err)
-                    -> std::optional<BasicParseError<Char>> {
+                auto deliver =
+                    [&](std::size_t idx, bool negated, std::basic_string_view<Char> val,
+                        bool                         has_val,
+                        std::basic_string_view<Char> err) -> std::optional<BasicParseError<Char>> {
                     auto const& spec = specs[idx];
                     // The negated form never takes a value (`--no-sync=x`
                     // is not double negation, it is an error).
@@ -1467,8 +1436,7 @@ namespace reopts {
                         if (has_val) {
                             return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
                         }
-                        if (auto errc = spec.func(aggregate, val, negated);
-                            errc.has_value()) {
+                        if (auto errc = spec.func(aggregate, val, negated); errc.has_value()) {
                             return BasicParseError<Char>{*errc, err};
                         }
                         seen[idx] = true;
@@ -1483,18 +1451,16 @@ namespace reopts {
                         if (probe != lexer.end() &&
                             probe->kind == detail::BasicToken<Char>::Kind::Positional &&
                             !probe.in_trailing()) {
-                            if constexpr (std::is_same_v<
-                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                            if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                                 // Staged only on the cmdline lookahead arm;
                                 // argv keeps borrowing the caller token.
                                 std::array<Char, detail::kWinTokenMax> val_buf{};
-                                std::basic_string_view<Char>          pv = probe->value;
+                                std::basic_string_view<Char>           pv = probe->value;
                                 if (pv.size() <= val_buf.size()) {
                                     for (std::size_t i = 0; i < pv.size(); ++i) {
                                         val_buf[i] = pv[i];
                                     }
-                                    val = std::basic_string_view<Char>{
-                                        val_buf.data(), pv.size()};
+                                    val = std::basic_string_view<Char>{val_buf.data(), pv.size()};
                                 } else {
                                     // Overlong fast-path view: already stable,
                                     // borrows the cmdline directly.
@@ -1513,15 +1479,14 @@ namespace reopts {
                             it = std::move(probe);
                         }
                     }
-                    if (auto errc = spec.func(aggregate, val, negated);
-                        errc.has_value()) {
+                    if (auto errc = spec.func(aggregate, val, negated); errc.has_value()) {
                         return BasicParseError<Char>{*errc, err};
                     }
                     seen[idx] = true;
                     return std::nullopt;
                 };
                 if (token.kind == detail::BasicToken<Char>::Kind::NamedParam) {
-                    std::size_t idx = match_named(token.name);
+                    std::size_t idx     = match_named(token.name);
                     bool        negated = false;
                     if (idx == specs.size()) {
                         idx     = match_negated(token.name);
@@ -1529,23 +1494,19 @@ namespace reopts {
                     }
                     if (idx == specs.size()) {
                         std::basic_string_view<Char> subject = token.name;
-                        if constexpr (std::is_same_v<
-                                          Lex, detail::BasicCmdlineLexer<Char>>) {
-                            subject = raw_name(
-                                cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size()
-                            );
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject =
+                                raw_name(cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size());
                             if (subject.empty() && !token.name.empty()) {
                                 subject = raw_token;
                             }
                         }
                         return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
                     }
-                    if (auto err = deliver(
-                            idx, negated, token.value, token.has_value, token.name
-                        )) {
+                    if (auto err =
+                            deliver(idx, negated, token.value, token.has_value, token.name)) {
                         return map_error(
-                            *err,
-                            cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size(),
+                            *err, cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size(),
                             std::basic_string_view<Char>::npos
                         );
                     }
@@ -1563,8 +1524,7 @@ namespace reopts {
                     }
                     if (idx == specs.size()) {
                         std::basic_string_view<Char> subject = token.name;
-                        if constexpr (std::is_same_v<
-                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                             subject = raw_name(1);
                             if (subject.empty() && !token.name.empty()) {
                                 subject = raw_token;
@@ -1572,12 +1532,8 @@ namespace reopts {
                         }
                         return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
                     }
-                    if (auto err = deliver(
-                            idx, false, token.value, token.has_value, token.name
-                        )) {
-                        return map_error(
-                            *err, 1, std::basic_string_view<Char>::npos
-                        );
+                    if (auto err = deliver(idx, false, token.value, token.has_value, token.name)) {
+                        return map_error(*err, 1, std::basic_string_view<Char>::npos);
                     }
                     continue;
                 }
@@ -1588,8 +1544,7 @@ namespace reopts {
                     // (`-n=5` is fine; `-an=5` is not).
                     if (token.has_value) {
                         std::basic_string_view<Char> subject = token.name;
-                        if constexpr (std::is_same_v<
-                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                             subject = raw_name(1);
                             if (subject.empty() && !token.name.empty()) {
                                 subject = raw_token;
@@ -1598,13 +1553,12 @@ namespace reopts {
                         return BasicParseError<Char>{ParseErrc::InvalidFormat, subject};
                     }
                     for (std::size_t i = 0; i < token.name.size(); ++i) {
-                        Char ch = token.name[i];
+                        Char                         ch       = token.name[i];
                         std::basic_string_view<Char> charview = token.name.substr(i, 1);
-                        std::size_t                  idx     = match_short(ch);
+                        std::size_t                  idx      = match_short(ch);
                         if (idx == specs.size()) {
                             std::basic_string_view<Char> subject = charview;
-                            if constexpr (std::is_same_v<
-                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                            if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                                 subject = raw_char(1 + i);
                                 if (subject.empty() && !charview.empty()) {
                                     subject = raw_token;
@@ -1634,9 +1588,7 @@ namespace reopts {
                         // case passes has_val with an empty value to suppress
                         // the spaced lookahead — bundles don't steal
                         // arguments.
-                        err = deliver(
-                            idx, false, {}, specs[idx].explicit_bool, charview
-                        );
+                        err = deliver(idx, false, {}, specs[idx].explicit_bool, charview);
                         if (err) {
                             return map_error(*err, 1 + i, 1);
                         }
@@ -1657,23 +1609,19 @@ namespace reopts {
                         if constexpr (std::is_same_v<Lex, detail::BasicLexer<Char>>) {
                             remainder.args = it.remaining_args();
                         } else {
-                            remainder.cmdline       = it.remaining();
+                            remainder.cmdline      = it.remaining();
                             remainder.from_cmdline = true;
                         }
-                        if (auto err = dispatch_subcommand(
-                                aggregate, token.value, remainder, cfg
-                            )) {
-                            if constexpr (std::is_same_v<
-                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                        if (auto err =
+                                dispatch_subcommand(aggregate, token.value, remainder, cfg)) {
+                            if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                                 // The unknown-token error echoes `token.value`;
                                 // remap it to the caller's raw slice. Inner
                                 // alternative errors keep their own attribution.
                                 if (err->code == ParseErrc::InvalidSubcommand &&
                                     err->argv.data() == token.value.data() &&
                                     err->argv.size() == token.value.size()) {
-                                    return BasicParseError<Char>{
-                                        err->code, raw_whole()
-                                    };
+                                    return BasicParseError<Char>{err->code, raw_whole()};
                                 }
                             }
                             return err;
@@ -1709,19 +1657,15 @@ namespace reopts {
                     }
                     if (idx == specs.size()) {
                         std::basic_string_view<Char> subject = token.value;
-                        if constexpr (std::is_same_v<
-                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                             subject = raw_whole();
                         }
-                        return BasicParseError<Char>{
-                            ParseErrc::TrailingArgsNotSupported, subject
-                        };
+                        return BasicParseError<Char>{ParseErrc::TrailingArgsNotSupported, subject};
                     }
                     if (auto errc = specs[idx].func(aggregate, token.value, false);
                         errc.has_value()) {
                         std::basic_string_view<Char> subject = token.value;
-                        if constexpr (std::is_same_v<
-                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                             subject = raw_whole();
                         }
                         return BasicParseError<Char>{*errc, subject};
@@ -1754,19 +1698,15 @@ namespace reopts {
                     // carry an empty view; narrow borrows the spec name or
                     // positional label (ADR-005).
                     if constexpr (std::is_same_v<Char, char>) {
-                        std::string_view label = specs[i].name.empty()
-                            ? specs[i].positional_label
-                            : specs[i].name;
+                        std::string_view label =
+                            specs[i].name.empty() ? specs[i].positional_label : specs[i].name;
                         return BasicParseError<Char>{
                             ParseErrc::MissingRequiredParam,
-                            std::basic_string_view<Char>{
-                                label.data(), label.size()
-                            }
+                            std::basic_string_view<Char>{label.data(), label.size()}
                         };
                     } else {
                         return BasicParseError<Char>{
-                            ParseErrc::MissingRequiredParam,
-                            std::basic_string_view<Char>{}
+                            ParseErrc::MissingRequiredParam, std::basic_string_view<Char>{}
                         };
                     }
                 }
@@ -1776,158 +1716,150 @@ namespace reopts {
 
         template <typename Struct, typename Style, typename Char, typename Lex>
         std::expected<Struct, BasicParseError<Char>> parse_struct_impl(
-        Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
-    ) {
-        static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
-        // The struct is value-initialized and members are assigned through
-        // splices; name the default-constructibility failure (ADR-005).
-        static_assert(
-            std::is_default_constructible_v<Struct>,
-            detail::not_default_constructible_msg<Struct>()
-        );
-        // Struct blurb: at most one Help, no embedded NUL (member
-        // payloads are checked in make_spec above).
-        static_assert(
-            detail::help_annotations_valid<^^Struct>(), detail::help_msg<^^Struct>()
-        );
-        // Negation synthesizes spellings (`no-<name>`), so collisions
-        // (e.g. `no_cache` vs. negatable `cache`) are reachable: fail the
-        // build instead of routing by match order.
+            Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
+        ) {
+            static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+            // The struct is value-initialized and members are assigned through
+            // splices; name the default-constructibility failure (ADR-005).
+            static_assert(
+                std::is_default_constructible_v<Struct>,
+                detail::not_default_constructible_msg<Struct>()
+            );
+            // Struct blurb: at most one Help, no embedded NUL (member
+            // payloads are checked in make_spec above).
+            static_assert(detail::help_annotations_valid<^^Struct>(), detail::help_msg<^^Struct>());
+            // Negation synthesizes spellings (`no-<name>`), so collisions
+            // (e.g. `no_cache` vs. negatable `cache`) are reachable: fail the
+            // build instead of routing by match order.
             static_assert(
                 !detail::has_duplicate_spellings<Style>(specs),
-            "Duplicate CLI spelling across params: names, shorts, aliases, and "
-            "negated names must be unique"
-        );
-        // Span members model trailing CLI order: the span must be last.
-        static_assert(
-            detail::span_member_is_last<Struct, Char>(),
-            "Span members capture the trailing `--` remainder and must be "
-            "the last member of the struct"
-        );
-        // A repeating positional consumes every positional from its order
-        // onward, so anything fillable after one could never receive a
-        // value: declare the list last (span members excluded, they
-        // capture the `--` remainder instead of the positional fill).
-        static_assert(
-            !detail::has_shadowed_positional(specs),
-            "No positional param may follow a repeating (vector) positional: it "
-            "would never receive a value"
-        );
-        // The subcommand slot owns the trailing argv remainder (dispatch
-        // consumes everything from the subcommand token on), so like the
-        // span it must come last — and it crowds out anything else that
-        // owns trailing tokens: no span member, and no top-level
-        // positionals (the first positional token IS the subcommand name).
-        static_assert(
-            !detail::has_subcommand_member<Struct>() ||
-                detail::subcommand_member_is_last<Struct>(),
-            "Subcommand variants capture the trailing argv remainder and must be "
-            "the last member of the struct"
-        );
-        static_assert(
-            !detail::has_subcommand_member<Struct>() ||
-                (!detail::has_span_member<Struct, Char>() &&
-                 !detail::has_fillable_positional(specs)),
-            "A subcommand variant owns the trailing remainder: no span member and "
-            "no top-level positionals alongside it (the first positional token is "
-            "the subcommand name)"
-        );
-        // Per-struct remainder after erasure: the specs table (consteval
-        // above), the aggregate, and the subcommand hook when the struct
-        // declares a variant member (null otherwise — dispatch never runs
-        // then). The token loop itself is shared across all structs.
-        Struct                         result{};
-        std::array<bool, specs.size()> seen{};
-        detail::SubcommandDispatch<Char> dispatch = nullptr;
-        if constexpr (detail::has_subcommand_member<Struct>()) {
-            dispatch = &detail::dispatch_subcommand_slot<Struct, Style, Char>;
-        }
+                "Duplicate CLI spelling across params: names, shorts, aliases, and "
+                "negated names must be unique"
+            );
+            // Span members model trailing CLI order: the span must be last.
+            static_assert(
+                detail::span_member_is_last<Struct, Char>(),
+                "Span members capture the trailing `--` remainder and must be "
+                "the last member of the struct"
+            );
+            // A repeating positional consumes every positional from its order
+            // onward, so anything fillable after one could never receive a
+            // value: declare the list last (span members excluded, they
+            // capture the `--` remainder instead of the positional fill).
+            static_assert(
+                !detail::has_shadowed_positional(specs),
+                "No positional param may follow a repeating (vector) positional: it "
+                "would never receive a value"
+            );
+            // The subcommand slot owns the trailing argv remainder (dispatch
+            // consumes everything from the subcommand token on), so like the
+            // span it must come last — and it crowds out anything else that
+            // owns trailing tokens: no span member, and no top-level
+            // positionals (the first positional token IS the subcommand name).
+            static_assert(
+                !detail::has_subcommand_member<Struct>() ||
+                    detail::subcommand_member_is_last<Struct>(),
+                "Subcommand variants capture the trailing argv remainder and must be "
+                "the last member of the struct"
+            );
+            static_assert(
+                !detail::has_subcommand_member<Struct>() ||
+                    (!detail::has_span_member<Struct, Char>() &&
+                     !detail::has_fillable_positional(specs)),
+                "A subcommand variant owns the trailing remainder: no span member and "
+                "no top-level positionals alongside it (the first positional token is "
+                "the subcommand name)"
+            );
+            // Per-struct remainder after erasure: the specs table (consteval
+            // above), the aggregate, and the subcommand hook when the struct
+            // declares a variant member (null otherwise — dispatch never runs
+            // then). The token loop itself is shared across all structs.
+            Struct                           result{};
+            std::array<bool, specs.size()>   seen{};
+            detail::SubcommandDispatch<Char> dispatch = nullptr;
+            if constexpr (detail::has_subcommand_member<Struct>()) {
+                dispatch = &detail::dispatch_subcommand_slot<Struct, Style, Char>;
+            }
             if (auto err = detail::parse_loop<Char, Lex>(
                     lexer,
-                    std::span<detail::BasicParamSpec<Char> const>{
-                        specs.data(), specs.size()
-                    },
-                    &result,
-                    std::span<bool>{seen.data(), seen.size()},
-                    cfg,
-                    arg_count,
-                    require_args,
-                    detail::has_span_member<Struct, Char>(),
-                    dispatch,
+                    std::span<detail::BasicParamSpec<Char> const>{specs.data(), specs.size()},
+                    &result, std::span<bool>{seen.data(), seen.size()}, cfg, arg_count,
+                    require_args, detail::has_span_member<Struct, Char>(), dispatch,
                     detail::select_names_equal<Style, Char>()
                 )) {
-            return std::expected<Struct, BasicParseError<Char>>(
-                std::unexpect, err->code, err->argv
-            );
+                return std::expected<Struct, BasicParseError<Char>>(
+                    std::unexpect, err->code, err->argv
+                );
+            }
+            return result;
         }
-        return result;
-    }
 
-    /// Engine entry: parses argv (no prog stripping; `parse()` owns that)
-    /// into Struct. Zero heap allocation on the success path for non-owning
-    /// members; errors borrow the offending argv element (narrow path also
-    /// borrows spec names for missing-required).
-    /// A `std::span<Char const* const>` member captures the whole `--`
-    /// remainder as one contiguous borrow (no allocation); without `--` it
-    /// is empty. Under `parse_cmdline` there is no argv to borrow from: a
-    /// span member stays empty, and any `--` remainder is
-    /// `TrailingArgsNotSupported`.
-    /// `require_args=false` skips the empty-invocation check: a dispatched
-    /// subcommand may legitimately carry zero further args.
-    template <typename Struct, typename Style = GNUStyle, typename Char>
-    std::expected<Struct, BasicParseError<Char>> parse_struct(
-        std::span<Char const* const> args,
-        BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>(),
-        bool require_args           = true
-    ) {
-        // Locate the `--` remainder for span capture using the same rule as
-        // the lexer: the first argv element equal to the trailing delimiter.
-        // Gated on `has_span_member` so structs without one pay nothing.
-        std::span<Char const* const> trailing{};
-        if constexpr (detail::has_span_member<Struct, Char>()) {
-            if (!cfg.trailing_delimiter.empty()) {
-                for (std::size_t i = 0; i < args.size(); ++i) {
-                    if (std::basic_string_view<Char>{args[i]} == cfg.trailing_delimiter) {
-                        trailing = args.subspan(i + 1);
-                        break;
+        /// Engine entry: parses argv (no prog stripping; `parse()` owns that)
+        /// into Struct. Zero heap allocation on the success path for non-owning
+        /// members; errors borrow the offending argv element (narrow path also
+        /// borrows spec names for missing-required).
+        /// A `std::span<Char const* const>` member captures the whole `--`
+        /// remainder as one contiguous borrow (no allocation); without `--` it
+        /// is empty. Under `parse_cmdline` there is no argv to borrow from: a
+        /// span member stays empty, and any `--` remainder is
+        /// `TrailingArgsNotSupported`.
+        /// `require_args=false` skips the empty-invocation check: a dispatched
+        /// subcommand may legitimately carry zero further args.
+        template <typename Struct, typename Style = GNUStyle, typename Char>
+        std::expected<Struct, BasicParseError<Char>> parse_struct(
+            std::span<Char const* const> args,
+            BasicLexerConfig<Char>       cfg          = Style::template lexer_config<Char>(),
+            bool                         require_args = true
+        ) {
+            // Locate the `--` remainder for span capture using the same rule as
+            // the lexer: the first argv element equal to the trailing delimiter.
+            // Gated on `has_span_member` so structs without one pay nothing.
+            std::span<Char const* const> trailing{};
+            if constexpr (detail::has_span_member<Struct, Char>()) {
+                if (!cfg.trailing_delimiter.empty()) {
+                    for (std::size_t i = 0; i < args.size(); ++i) {
+                        if (std::basic_string_view<Char>{args[i]} == cfg.trailing_delimiter) {
+                            trailing = args.subspan(i + 1);
+                            break;
+                        }
                     }
                 }
             }
-        }
-        auto result = detail::parse_struct_impl<Struct, Style, Char>(
-            detail::BasicLexer<Char>{args, cfg}, args.size(), cfg, require_args
-        );
-        if (result.has_value()) {
-            if constexpr (detail::has_span_member<Struct, Char>()) {
-                result->[:detail::span_member_of<Struct, Char>():] = trailing;
+            auto result = detail::parse_struct_impl<Struct, Style, Char>(
+                detail::BasicLexer<Char>{args, cfg}, args.size(), cfg, require_args
+            );
+            if (result.has_value()) {
+                if constexpr (detail::has_span_member<Struct, Char>()) {
+                    result->[:detail::span_member_of<Struct, Char>():] = trailing;
+                }
             }
+            return result;
         }
-        return result;
-    }
 
-    /// Engine entry: parses a raw command line (`GetCommandLineW()` style)
-    /// with no argv array and no vector: splits and lexes in one pass,
-    /// still zero-copy. No prog stripping; `parse()` owns that.
-    template <typename Struct, typename Style = GNUStyle, typename Char>
-    std::expected<Struct, BasicParseError<Char>> parse_cmdline(
-        std::basic_string_view<Char> cmdline,
-        BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>(),
-        bool require_args           = true
-    ) {
-        static_assert(
-            !detail::schema_has_borrowed_view<Struct, Char>(),
-            "reopts: parse_cmdline cannot store std::basic_string_view members; "
-            "use an owning member or parse(argv)"
-        );
-        // arg_count: count lazily without materializing (empty counts as 0).
-        std::size_t n = 0;
-        for ([[maybe_unused]] auto arg : detail::BasicWinArgvView<Char>{cmdline}) {
-            ++n;
+        /// Engine entry: parses a raw command line (`GetCommandLineW()` style)
+        /// with no argv array and no vector: splits and lexes in one pass,
+        /// still zero-copy. No prog stripping; `parse()` owns that.
+        template <typename Struct, typename Style = GNUStyle, typename Char>
+        std::expected<Struct, BasicParseError<Char>> parse_cmdline(
+            std::basic_string_view<Char> cmdline,
+            BasicLexerConfig<Char>       cfg          = Style::template lexer_config<Char>(),
+            bool                         require_args = true
+        ) {
+            static_assert(
+                !detail::schema_has_borrowed_view<Struct, Char>(),
+                "reopts: parse_cmdline cannot store std::basic_string_view members; "
+                "use an owning member or parse(argv)"
+            );
+            // arg_count: count lazily without materializing (empty counts as 0).
+            std::size_t n = 0;
+            for ([[maybe_unused]]
+                 auto arg : detail::BasicWinArgvView<Char>{cmdline}) {
+                ++n;
+            }
+            return detail::parse_struct_impl<Struct, Style, Char>(
+                detail::BasicCmdlineLexer<Char>{cmdline, cfg}, n, cfg, require_args
+            );
         }
-        return detail::parse_struct_impl<Struct, Style, Char>(
-            detail::BasicCmdlineLexer<Char>{cmdline, cfg}, n, cfg, require_args
-        );
-    }
 
         // Shared subcommand match+parse: Style-decided match of `tok`
         // against the primary cli-case type names and type-level
@@ -1938,8 +1870,7 @@ namespace reopts {
         // `require_args=false`: a bare subcommand token may carry zero args.
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
-            std::basic_string_view<Char> tok,
-            std::span<Char const* const> rest,
+            std::basic_string_view<Char> tok, std::span<Char const* const> rest,
             BasicLexerConfig<Char> cfg
         ) {
             // Bare top-level variants get the same name-validity check
@@ -1957,9 +1888,8 @@ namespace reopts {
             }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
-                bool named = Style::template names_equal<Char>(
-                    subcommand_primary_name<Style, a>(), tok
-                );
+                bool named =
+                    Style::template names_equal<Char>(subcommand_primary_name<Style, a>(), tok);
                 if (!named) {
                     for (std::string_view alias : alt_names_of<a>()) {
                         if (Style::template names_equal<Char>(alias, tok)) {
@@ -1968,25 +1898,24 @@ namespace reopts {
                         }
                     }
                 }
-            if (named) {
-                auto sub = parse_struct<typename[:a:], Style, Char>(rest, cfg, false);
-                if (!sub) {
-                    return std::expected<V, BasicParseError<Char>>(
-                        std::unexpect, sub.error().code, sub.error().argv
-                    );
+                if (named) {
+                    auto sub = parse_struct<typename[:a:], Style, Char>(rest, cfg, false);
+                    if (!sub) {
+                        return std::expected<V, BasicParseError<Char>>(
+                            std::unexpect, sub.error().code, sub.error().argv
+                        );
+                    }
+                    return V{std::move(*sub)};
                 }
-                return V{std::move(*sub)};
             }
+            return std::expected<V, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::InvalidSubcommand, tok
+            );
         }
-        return std::expected<V, BasicParseError<Char>>(
-            std::unexpect, ParseErrc::InvalidSubcommand, tok
-        );
-    }
 
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
-            std::basic_string_view<Char> tok,
-            std::basic_string_view<Char> rest,
+            std::basic_string_view<Char> tok, std::basic_string_view<Char> rest,
             BasicLexerConfig<Char> cfg
         ) {
             static_assert(
@@ -1999,9 +1928,8 @@ namespace reopts {
             }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
-                bool named = Style::template names_equal<Char>(
-                    subcommand_primary_name<Style, a>(), tok
-                );
+                bool named =
+                    Style::template names_equal<Char>(subcommand_primary_name<Style, a>(), tok);
                 if (!named) {
                     for (std::string_view alias : alt_names_of<a>()) {
                         if (Style::template names_equal<Char>(alias, tok)) {
@@ -2012,107 +1940,102 @@ namespace reopts {
                 }
                 if (named) {
                     auto sub = parse_cmdline<typename[:a:], Style, Char>(rest, cfg, false);
-                if (!sub) {
-                    return std::expected<V, BasicParseError<Char>>(
-                        std::unexpect, sub.error().code, sub.error().argv
-                    );
+                    if (!sub) {
+                        return std::expected<V, BasicParseError<Char>>(
+                            std::unexpect, sub.error().code, sub.error().argv
+                        );
+                    }
+                    return V{std::move(*sub)};
                 }
-                return V{std::move(*sub)};
             }
+            return std::expected<V, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::InvalidSubcommand, tok
+            );
         }
-        return std::expected<V, BasicParseError<Char>>(
-            std::unexpect, ParseErrc::InvalidSubcommand, tok
-        );
-    }
 
-    // Bare-variant parse (top-level `std::variant`, no globals): the first
-    // token dispatches, the rest parses as the alternative. T is the
-    // declared type (`V` or `optional<V>`); V is the unwrapped variant.
-    template <typename T, typename V, typename Style, typename Char>
-    std::expected<Parsed<T, Char>, BasicParseError<Char>> parse_bare_span(
-        std::span<Char const* const> rest,
-        std::basic_string_view<Char> prog,
-        BasicLexerConfig<Char> cfg
-    ) {
-        if (rest.empty()) {
-            if constexpr (is_optional<T>::value) {
-                return Parsed<T, Char>{T{}, prog};
-            }
-            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, ParseErrc::MissingRequiredParam,
-                std::basic_string_view<Char>{}
-            );
-        }
-        auto matched = parse_variant_alt<V, Style, Char>(
-            std::basic_string_view<Char>{rest[0]}, rest.subspan(1), cfg
-        );
-        if (!matched) {
-            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, matched.error().code, matched.error().argv
-            );
-        }
-        if constexpr (is_optional<T>::value) {
-            return Parsed<T, Char>{T{std::move(*matched)}, prog};
-        } else {
-            return Parsed<T, Char>{std::move(*matched), prog};
-        }
-    }
-
-    template <typename T, typename V, typename Style, typename Char>
-    std::expected<Parsed<T, Char>, BasicParseError<Char>> parse_bare_cmdline(
-        typename detail::BasicWinArgvView<Char>::iterator it,
-        bool has_token,
-        std::basic_string_view<Char> prog,
-        BasicLexerConfig<Char> cfg
-    ) {
-        if (!has_token) {
-            if constexpr (is_optional<T>::value) {
-                return Parsed<T, Char>{T{}, prog};
-            }
-            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, ParseErrc::MissingRequiredParam,
-                std::basic_string_view<Char>{}
-            );
-        }
-        // `it` points at the subcommand token itself (no lexer has consumed
-        // ahead of us, unlike member dispatch): step past it so the
-        // remainder starts at the subcommand's first arg. Safe at the end
-        // (yields empty, which `require_args=false` accepts).
-        if (it.overflow()) {
-            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, ParseErrc::InvalidFormat, it.raw()
-            );
-        }
-        auto const                   raw_tok = it.raw();
-        std::basic_string_view<Char> tok     = *it;
-        using Iterator = typename detail::BasicWinArgvView<Char>::iterator;
-        std::optional<Iterator> held;
-        if (tok.data() != raw_tok.data() || tok.size() != raw_tok.size()) {
-            // Dequoted token aliases the splitter buffer; keep the iterator
-            // alive across `++it`, which reuses that buffer.
-            held.emplace(it);
-            tok = **held;
-        }
-        ++it;
-        auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), cfg);
-        if (!matched) {
-            std::basic_string_view<Char> subject = matched.error().argv;
-            if (matched.error().code == ParseErrc::InvalidSubcommand &&
-                subject.data() == tok.data() && subject.size() == tok.size()) {
-                subject = detail::raw_dequoted_range<Char>(
-                    raw_tok, 0, detail::dequoted_length<Char>(raw_tok)
+        // Bare-variant parse (top-level `std::variant`, no globals): the first
+        // token dispatches, the rest parses as the alternative. T is the
+        // declared type (`V` or `optional<V>`); V is the unwrapped variant.
+        template <typename T, typename V, typename Style, typename Char>
+        std::expected<Parsed<T, Char>, BasicParseError<Char>> parse_bare_span(
+            std::span<Char const* const> rest, std::basic_string_view<Char> prog,
+            BasicLexerConfig<Char> cfg
+        ) {
+            if (rest.empty()) {
+                if constexpr (is_optional<T>::value) {
+                    return Parsed<T, Char>{T{}, prog};
+                }
+                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                    std::unexpect, ParseErrc::MissingRequiredParam, std::basic_string_view<Char>{}
                 );
             }
-            return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, matched.error().code, subject
+            auto matched = parse_variant_alt<V, Style, Char>(
+                std::basic_string_view<Char>{rest[0]}, rest.subspan(1), cfg
             );
+            if (!matched) {
+                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                    std::unexpect, matched.error().code, matched.error().argv
+                );
+            }
+            if constexpr (is_optional<T>::value) {
+                return Parsed<T, Char>{T{std::move(*matched)}, prog};
+            } else {
+                return Parsed<T, Char>{std::move(*matched), prog};
+            }
         }
-        if constexpr (is_optional<T>::value) {
-            return Parsed<T, Char>{T{std::move(*matched)}, prog};
-        } else {
-            return Parsed<T, Char>{std::move(*matched), prog};
+
+        template <typename T, typename V, typename Style, typename Char>
+        std::expected<Parsed<T, Char>, BasicParseError<Char>> parse_bare_cmdline(
+            typename detail::BasicWinArgvView<Char>::iterator it, bool has_token,
+            std::basic_string_view<Char> prog, BasicLexerConfig<Char> cfg
+        ) {
+            if (!has_token) {
+                if constexpr (is_optional<T>::value) {
+                    return Parsed<T, Char>{T{}, prog};
+                }
+                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                    std::unexpect, ParseErrc::MissingRequiredParam, std::basic_string_view<Char>{}
+                );
+            }
+            // `it` points at the subcommand token itself (no lexer has consumed
+            // ahead of us, unlike member dispatch): step past it so the
+            // remainder starts at the subcommand's first arg. Safe at the end
+            // (yields empty, which `require_args=false` accepts).
+            if (it.overflow()) {
+                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                    std::unexpect, ParseErrc::InvalidFormat, it.raw()
+                );
+            }
+            auto const                   raw_tok = it.raw();
+            std::basic_string_view<Char> tok     = *it;
+            using Iterator = typename detail::BasicWinArgvView<Char>::iterator;
+            std::optional<Iterator> held;
+            if (tok.data() != raw_tok.data() || tok.size() != raw_tok.size()) {
+                // Dequoted token aliases the splitter buffer; keep the iterator
+                // alive across `++it`, which reuses that buffer.
+                held.emplace(it);
+                tok = **held;
+            }
+            ++it;
+            auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), cfg);
+            if (!matched) {
+                std::basic_string_view<Char> subject = matched.error().argv;
+                if (matched.error().code == ParseErrc::InvalidSubcommand &&
+                    subject.data() == tok.data() && subject.size() == tok.size()) {
+                    subject = detail::raw_dequoted_range<Char>(
+                        raw_tok, 0, detail::dequoted_length<Char>(raw_tok)
+                    );
+                }
+                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
+                    std::unexpect, matched.error().code, subject
+                );
+            }
+            if constexpr (is_optional<T>::value) {
+                return Parsed<T, Char>{T{std::move(*matched)}, prog};
+            } else {
+                return Parsed<T, Char>{std::move(*matched), prog};
+            }
         }
-    }
 
     } // namespace detail
 
@@ -2124,8 +2047,8 @@ namespace reopts {
     /// non-static data members in declaration order; hidden members fail
     /// the build, while base classes, statics, and functions are ignored.
     /// `T` (and every bare-variant alternative) must be
-    /// default-constructible with assignable members. Plain values are required; `optional`, `vector`, `bool`, and
-    /// counters are not. A trailing `std::span<Char const* const>` member
+    /// default-constructible with assignable members. Plain values are required; `optional`,
+    /// `vector`, `bool`, and counters are not. A trailing `std::span<Char const* const>` member
     /// must be last and captures the argv `--` remainder contiguously
     /// (empty without `--`); a variant slot must be last with no span or
     /// top-level positionals. Matching is Style-decided: names, aliases,
@@ -2142,7 +2065,7 @@ namespace reopts {
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
         std::span<Char const* const> args,
-        BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
+        BasicLexerConfig<Char>       cfg = Style::template lexer_config<Char>()
     ) {
         static_assert(std::is_class_v<T>, "parse() takes a struct or a variant");
         if (args.empty() || args.front() == nullptr) {
@@ -2152,7 +2075,7 @@ namespace reopts {
         }
         std::basic_string_view<Char> prog{args[0]};
         std::span<Char const* const> rest = args.subspan(1);
-        using V = typename detail::subcommand_variant_of<T>::type;
+        using V                           = typename detail::subcommand_variant_of<T>::type;
         if constexpr (detail::is_variant<V>::value) {
             return detail::parse_bare_span<T, V, Style, Char>(rest, prog, cfg);
         } else {
@@ -2171,8 +2094,7 @@ namespace reopts {
     /// `argv` is `NoArguments`; otherwise the span contract above applies.
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
-        int argc,
-        Char const* const* argv,
+        int argc, Char const* const* argv,
         BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
     ) {
         if (argc <= 0 || argv == nullptr) {
@@ -2192,18 +2114,17 @@ namespace reopts {
     /// are removed, and an unterminated quote closes at the end. Plain tokens
     /// borrow the cmdline; quote/backslash tokens use a per-token 1024-char
     /// stack buffer, and an overlong one is `InvalidFormat`. A quoted `"--"`
-    /// still delimits, matching argv. An empty command line is `NoArguments`; otherwise the span contract above
-    /// applies, except borrowed-view members are rejected at compile time:
-    /// a span member stays empty and any `--` remainder is
-    /// `TrailingArgsNotSupported`.
+    /// still delimits, matching argv. An empty command line is `NoArguments`; otherwise the span
+    /// contract above applies, except borrowed-view members are rejected at compile time: a span
+    /// member stays empty and any `--` remainder is `TrailingArgsNotSupported`.
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
         std::basic_string_view<Char> cmdline,
-        BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
+        BasicLexerConfig<Char>       cfg = Style::template lexer_config<Char>()
     ) {
         static_assert(std::is_class_v<T>, "parse() takes a struct or a variant");
         detail::BasicWinArgvView<Char> view{cmdline};
-        auto                   it = view.begin();
+        auto                           it = view.begin();
         if (it == std::default_sentinel) {
             return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
                 std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}

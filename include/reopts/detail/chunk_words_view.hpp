@@ -66,21 +66,24 @@ namespace reopts::detail {
             }
 
           private:
-            typename std::basic_string_view<Char>::iterator iter_       = {};
-            typename std::basic_string_view<Char>::iterator end_        = {};
-            typename std::basic_string_view<Char>::iterator word_start_ = {};
-            std::basic_string_view<Char>                    current_word_ = {};
-            bool                                            has_value_ = false;
+            std::basic_string_view<Char>::iterator iter_         = {};
+            std::basic_string_view<Char>::iterator end_          = {};
+            std::basic_string_view<Char>::iterator word_start_   = {};
+            std::basic_string_view<Char>           current_word_ = {};
+            bool                                   has_value_    = false;
 
             static constexpr bool is_lower(Char val) {
                 return val >= static_cast<Char>('a') && val <= static_cast<Char>('z');
             }
+
             static constexpr bool is_upper(Char val) {
                 return val >= static_cast<Char>('A') && val <= static_cast<Char>('Z');
             }
+
             static constexpr bool is_digit(Char val) {
                 return val >= static_cast<Char>('0') && val <= static_cast<Char>('9');
             }
+
             static constexpr bool is_uscore(Char val) { return val == static_cast<Char>('_'); }
 
             constexpr void find_next() {
@@ -107,18 +110,18 @@ namespace reopts::detail {
                     }
 
                     if (iter_ != word_start_) {
-                        Char prev       = *(iter_ - 1);
-                        bool cur_upper  = is_upper(val);
-                        bool cur_digit  = is_digit(val);
-                        bool prev_lower = is_lower(prev);
-                        bool prev_upper = is_upper(prev);
-                        bool prev_digit = is_digit(prev);
+                        Char       prev       = *(iter_ - 1);
+                        bool const cur_upper  = is_upper(val);
+                        bool const cur_digit  = is_digit(val);
+                        bool const prev_lower = is_lower(prev);
+                        bool const prev_upper = is_upper(prev);
+                        bool const prev_digit = is_digit(prev);
                         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                        bool next_lower = ((iter_ + 1) != end_) && is_lower(*(iter_ + 1));
+                        bool const next_lower = ((iter_ + 1) != end_) && is_lower(*(iter_ + 1));
 
-                        bool is_digit_boundary   = prev_digit != cur_digit;
-                        bool is_lower_to_upper   = cur_upper && prev_lower;
-                        bool is_acronym_boundary = cur_upper && prev_upper && next_lower;
+                        bool const is_digit_boundary   = prev_digit != cur_digit;
+                        bool const is_lower_to_upper   = cur_upper && prev_lower;
+                        bool const is_acronym_boundary = cur_upper && prev_upper && next_lower;
 
                         if (is_digit_boundary || is_lower_to_upper || is_acronym_boundary) {
                             current_word_ = std::basic_string_view<Char>(word_start_, iter_);
@@ -196,11 +199,8 @@ namespace reopts::detail {
                check("foo2bar", std::array<std::string_view, 3>{"foo", "2", "bar"}) &&
                check("UTF8Parser", std::array<std::string_view, 3>{"UTF", "8", "Parser"}) &&
                check("_foo__bar_", std::array<std::string_view, 2>{"foo", "bar"}) &&
-               check("", std::array<std::string_view, 0>{}) && check("___", std::array<std::string_view, 0>{});
-    }());
-    static_assert([] {
-        auto view = chunk_words(std::wstring_view{L"foo2Bar"});
-        auto it   = view.begin();
-        return *it++ == L"foo" && *it++ == L"2" && *it++ == L"Bar" && it == view.end();
+               check("", std::array<std::string_view, 0>{}) &&
+               check("___", std::array<std::string_view, 0>{}) &&
+               check(L"foo2Bar", std::array<std::wstring_view, 3>{L"foo", L"2", L"Bar"});
     }());
 } // namespace reopts::detail

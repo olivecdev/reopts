@@ -9,40 +9,40 @@
 
 namespace {
     struct Add {
-        [[=reopts::Pos]] std::string file  = {};
-        int                          count = 0;
+        [[= reopts::Pos]] std::string file  = {};
+        int                           count = 0;
     };
 
-    struct [[=reopts::Alternate{"rm"}]] [[=reopts::Help{"Remove things."}]] Remove {
-        [[=reopts::Pos]] std::string file  = {};
-        bool                         force = false;
+    struct[[= reopts::Alternate{"rm"}]][[= reopts::Help{"Remove things."}]] Remove {
+        [[= reopts::Pos]] std::string file  = {};
+        bool                          force = false;
     };
 
-    struct [[=reopts::Help{"Manage files."}]] Tool {
-        [[=reopts::Short{'v'}]] bool verbose = false;
-        std::variant<Add, Remove> cmd;
+    struct[[= reopts::Help{"Manage files."}]] Tool {
+        [[= reopts::Short{'v'}]] bool verbose = false;
+        std::variant<Add, Remove>     cmd;
     };
 
     struct OptTool {
-        bool                                        verbose = false;
+        bool                                     verbose = false;
         std::optional<std::variant<Add, Remove>> cmd;
     };
 
     struct ValTool {
-        std::string                  out;
+        std::string               out;
         std::variant<Add, Remove> cmd;
     };
 
     struct Put {
-        [[=reopts::Pos]] std::wstring file = {};
+        [[= reopts::Pos]] std::wstring file = {};
     };
 
     struct Drop {
-        [[=reopts::Pos]] std::wstring file = {};
+        [[= reopts::Pos]] std::wstring file = {};
     };
 
     struct WTool {
-        bool                     verbose = false;
+        bool                    verbose = false;
         std::variant<Put, Drop> cmd;
     };
 
@@ -59,9 +59,8 @@ namespace {
 
     template <typename T>
     [[nodiscard]]
-    std::expected<reopts::Parsed<T, char>, reopts::ParseError> parse_span_carrying_prog_at_zero(
-        std::initializer_list<char const*> argv
-    ) {
+    std::expected<reopts::Parsed<T, char>, reopts::ParseError>
+    parse_span_carrying_prog_at_zero(std::initializer_list<char const*> argv) {
         std::vector<char const*>     storage{argv};
         std::span<char const* const> span{storage.data(), storage.size()};
         return reopts::parse<T>(span);
@@ -70,7 +69,7 @@ namespace {
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
     }
-}
+} // namespace
 
 int main() {
     using namespace boost::ut;
@@ -153,7 +152,8 @@ int main() {
     };
 
     "subcommand_cmdline_path"_test = [] {
-        auto res = reopts::detail::parse_cmdline<Tool>(std::string_view{"--verbose add --count 3 f.txt"});
+        auto res =
+            reopts::detail::parse_cmdline<Tool>(std::string_view{"--verbose add --count 3 f.txt"});
         expect(res.has_value());
         expect(res->verbose == true);
         expect(std::get<Add>(res->cmd).file == "f.txt");
@@ -163,9 +163,7 @@ int main() {
     };
 
     "subcommand_cmdline_quoted_token"_test = [] {
-        auto res = reopts::parse<Tool>(
-            std::string_view{R"(tool "add" --count 3 f.txt)"}
-        );
+        auto res = reopts::parse<Tool>(std::string_view{R"(tool "add" --count 3 f.txt)"});
         expect(res.has_value());
         expect(std::holds_alternative<Add>(res->value.cmd));
         expect(std::get<Add>(res->value.cmd).file == "f.txt");
@@ -173,9 +171,7 @@ int main() {
     };
 
     "bare_variant_cmdline_quoted_token"_test = [] {
-        auto res = reopts::parse<Cmds>(
-            std::string_view{R"(tool "add" --count 2 x.txt)"}
-        );
+        auto res = reopts::parse<Cmds>(std::string_view{R"(tool "add" --count 2 x.txt)"});
         expect(res.has_value());
         expect(std::holds_alternative<Add>(res->value));
         expect(std::get<Add>(res->value).file == "x.txt");
@@ -193,16 +189,16 @@ int main() {
     };
 
     "subcommand_wide"_test = [] {
-        wchar_t const*                wargv[] = {L"put", L"f.txt"};
+        wchar_t const*                  wargv[] = {L"put", L"f.txt"};
         std::span<wchar_t const* const> span{wargv, 2};
-        auto res = reopts::detail::parse_struct<WTool>(span);
+        auto                            res = reopts::detail::parse_struct<WTool>(span);
         expect(res.has_value());
         expect(std::holds_alternative<Put>(res->cmd));
         expect(std::get<Put>(res->cmd).file == L"f.txt");
     };
 
     "subcommand_help_lists_commands"_test = [] {
-        std::string m = reopts::help_message<Tool>("tool");
+        std::string m     = reopts::help_message<Tool>("tool");
         std::string first = m.substr(0, m.find('\n'));
         expect(first == "Usage: tool [options] <add|remove>");
         expect(contains(m, "Manage files.\n"));
@@ -218,7 +214,7 @@ int main() {
 
     "parse_argv_strips_prog"_test = [] {
         char const* argv[] = {"tool", "--verbose", "add", "--count", "3", "f.txt"};
-        auto res = reopts::parse<Tool>(6, argv);
+        auto        res    = reopts::parse<Tool>(6, argv);
         expect(res.has_value());
         expect(res->prog == "tool");
         expect(res->value.verbose == true);
@@ -291,8 +287,7 @@ int main() {
     };
 
     "parse_cmdline_strips_prog"_test = [] {
-        auto res =
-            reopts::parse<Tool>(std::string_view{"tool --verbose add --count 3 f.txt"});
+        auto res = reopts::parse<Tool>(std::string_view{"tool --verbose add --count 3 f.txt"});
         expect(res.has_value());
         expect(res->prog == "tool");
         expect(res->value.verbose == true);
@@ -308,7 +303,7 @@ int main() {
 
     "parse_wide_argv"_test = [] {
         wchar_t const* wargv[] = {L"tool", L"put", L"f.txt"};
-        auto res = reopts::parse<WTool>(3, wargv);
+        auto           res     = reopts::parse<WTool>(3, wargv);
         expect(res.has_value());
         expect(res->prog == L"tool");
         expect(std::holds_alternative<Put>(res->value.cmd));

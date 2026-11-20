@@ -6,15 +6,16 @@
 #include <vector>
 
 namespace {
-    struct [[=reopts::Help{"Copy files around."}]] HelpTool {
-        [[=reopts::Help{"Be loud."}]] [[=reopts::Short{'v'}]] bool verbose = false;
-        [[=reopts::Help{"How many."}]] [[=reopts::Short{'n'}]] int count = 0;
-        [[=reopts::Help{"Where to."}]]
-        [[=reopts::Short{'o'}]] [[=reopts::Alternate{"out-file"}]] std::string output;
-        [[=reopts::Help{"Flip it."}]] [[=reopts::No]] bool sync = true;
-        [[=reopts::Help{"Tags."}]] [[=reopts::Short{'t'}]] std::vector<std::string> tags;
-        [[=reopts::Pos]] [[=reopts::Help{"What."}]] std::string input;
-        std::span<char const* const> rest;
+    struct[[= reopts::Help{"Copy files around."}]] HelpTool {
+        [[= reopts::Help{"Be loud."}]][[= reopts::Short{'v'}]] bool                verbose = false;
+        [[= reopts::Help{"How many."}]][[= reopts::Short{'n'}]] int                count   = 0;
+        [[= reopts::Help{
+            "Where to."
+        }]][[= reopts::Short{'o'}]][[= reopts::Alternate{"out-file"}]] std::string output;
+        [[= reopts::Help{"Flip it."}]][[= reopts::No]] bool                        sync = true;
+        [[= reopts::Help{"Tags."}]][[= reopts::Short{'t'}]] std::vector<std::string> tags;
+        [[= reopts::Pos]][[= reopts::Help{"What."}]] std::string                     input;
+        std::span<char const* const>                                                 rest;
     };
 
     struct Bare {
@@ -24,13 +25,13 @@ namespace {
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
     }
-}
+} // namespace
 
 int main() {
     using namespace boost::ut;
 
     "help_usage_and_sections_bare_span_no_description_no_padding"_test = [] {
-        std::string m = reopts::help_message<HelpTool>("tool");
+        std::string m     = reopts::help_message<HelpTool>("tool");
         std::string first = m.substr(0, m.find('\n'));
         expect(first == "Usage: tool [options] <input> [-- args...]");
         expect(contains(m, "Copy files around.\n"));
@@ -46,8 +47,8 @@ int main() {
     };
 
     "help_translator_sees_only_human_text"_test = [] {
-        auto bracket = [](std::string_view s) { return "[" + std::string{s} + "]"; };
-        std::string m = reopts::help_message<HelpTool>("tool", bracket);
+        auto        bracket = [](std::string_view s) { return "[" + std::string{s} + "]"; };
+        std::string m       = reopts::help_message<HelpTool>("tool", bracket);
         expect(contains(m, "[Be loud.]"));
         expect(contains(m, "[Options:]"));
         expect(contains(m, "[Usage:]"));

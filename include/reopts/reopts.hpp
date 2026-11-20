@@ -27,7 +27,7 @@
 // shared loop instantiates per TU); expect full rebuilds on header touch.
 // `detail/` headers are internal and unstable: never include them directly.
 #include "reopts/annotations.hpp"
-#include "reopts/style.hpp"
-#include "reopts/parser.hpp"
 #include "reopts/chrono.hpp"
 #include "reopts/help.hpp"
+#include "reopts/parser.hpp"
+#include "reopts/style.hpp"
