@@ -1,4 +1,4 @@
-Checks: "*,
+Checks: '*,
   -abseil-*,
   -altera-*,
   -android-*,
@@ -13,7 +13,7 @@ Checks: "*,
   -openmp-*,
   -zircon-*,
   -*-avoid-do-while,
-  -*-trailing-return-type"
+  -*-trailing-return-type'
 
 CheckOptions:
   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
@@ -35,15 +35,11 @@ CheckOptions:
   readability-identifier-naming.StructCase: CamelCase
   readability-identifier-naming.TemplateParamterCase: CamelCase
   readability-identifier-naming.ConstantCase: CamelCase
-  # I want most constants prefixed with 'k'
-  readability-identifier-naming.ConstantPrefix: k
-  # Except for locals, as they look like variables in the end.
-  readability-identifier-naming.LocalConstantPrefix: ""
 
   # Short conventional names are acceptable (those are regexes, not lists)
   readability-identifier-length.IgnoredExceptionVariableNames: ^(err|e|x|ex)$
-  readability-identifier-length.IgnoredVariableNames: ^(err|fd|h|hr|ok|res|cb)$
-  readability-identifier-length.IgnoredParameterNames: ^(err|fd|h|hr|ok|res|cb)$
+  readability-identifier-length.IgnoredVariableNames: ^(err|fd|h|hr|it|ok|res|cb)$
+  readability-identifier-length.IgnoredParameterNames: ^(err|fd|h|hr|it|ok|res|cb)$
 
 # Regex for which headers clang-tidy should emit warnings. It always emits warnings from .cpp files.
-HeaderFilterRegex: ".*hpp$"
+HeaderFilterRegex: '.*hpp$'
