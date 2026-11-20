@@ -448,6 +448,9 @@ namespace reopts::detail {
             constexpr std::basic_string_view<Char> remaining() const noexcept {
                 return cmd_.substr(start_);
             }
+            constexpr std::basic_string_view<Char> remaining_after_current() const noexcept {
+                return cmd_.substr(start_ + raw_.size());
+            }
             // Raw (still quoted) token backing `operator*`. Lets the cmdline
             // lexer dequote into its own buffer instead of aliasing ours.
             constexpr std::basic_string_view<Char> raw() const noexcept { return raw_; }
@@ -614,8 +617,11 @@ namespace reopts::detail {
             // Mirrors `BasicLexer::iterator::remaining_args` for the
             // cmdline path: the unlexed rest, re-lexed by the subcommand.
             constexpr std::basic_string_view<Char> remaining() const noexcept {
-                return cur_.remaining();
+                return cur_.remaining_after_current();
             }
+            // Raw (still quoted) caller slice for the current token: stable
+            // error attribution and the quoted-subcommand lifetime anchor.
+            constexpr std::basic_string_view<Char> raw() const noexcept { return cur_.raw(); }
 
           private:
             friend class BasicCmdlineLexer;
@@ -625,7 +631,7 @@ namespace reopts::detail {
                 BasicLexerConfig<Char> cfg
             ) : cur_(cur), cfg_(cfg), at_end_(cur == std::default_sentinel) {
                 if (!at_end_) {
-                    advance();
+                    load();
                 }
             }
 
@@ -696,12 +702,21 @@ namespace reopts::detail {
                     at_end_ = true;
                     return;
                 }
+                ++cur_;
+                load();
+            }
+
+            constexpr void load() {
+                if (cur_ == std::default_sentinel) {
+                    at_end_ = true;
+                    return;
+                }
+                auto raw = cur_.raw();
                 // Overlong quoted tokens never truncate: surface an error
                 // token (the parser reports `InvalidFormat` for it).
                 if (cur_.overflow()) {
                     current_ = BasicToken<Char>{
-                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
-                    ++cur_;
+                        BasicToken<Char>::Kind::Error, raw, {}, true};
                     return;
                 }
                 // Trailing-delimiter handling mirrors BasicLexer: swallow the
@@ -710,11 +725,10 @@ namespace reopts::detail {
                 // the delimiter, matching argv semantics).
                 if (cfg_.allow_trailing_args()) {
                     bool        overflowed = false;
-                    auto        part       = dequoted(cur_.raw(), overflowed);
+                    auto        part       = dequoted(raw, overflowed);
                     if (overflowed) {
                         current_ = BasicToken<Char>{
-                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
-                        ++cur_;
+                        BasicToken<Char>::Kind::Error, raw, {}, true};
                         return;
                     }
                     if (!only_trailing_ && part == cfg_.trailing_delimiter) {
@@ -724,38 +738,35 @@ namespace reopts::detail {
                             at_end_ = true;
                             return;
                         }
+                        raw = cur_.raw();
                         if (cur_.overflow()) {
                             current_ = BasicToken<Char>{
-                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
-                            ++cur_;
+                        BasicToken<Char>::Kind::Error, raw, {}, true};
                             return;
                         }
                     }
                     if (only_trailing_) {
                         overflowed = false;
-                        part       = dequoted(cur_.raw(), overflowed);
+                        part       = dequoted(raw, overflowed);
                         if (overflowed) {
                             current_ = BasicToken<Char>{
-                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                        BasicToken<Char>::Kind::Error, raw, {}, true};
                         } else {
                             current_ = BasicToken<Char>::positional(part);
                         }
-                        ++cur_;
                         return;
                     }
                     current_ = classify_token(part, cfg_);
-                    ++cur_;
                     return;
                 }
                 bool overflowed = false;
-                auto part       = dequoted(cur_.raw(), overflowed);
+                auto part       = dequoted(raw, overflowed);
                 if (overflowed) {
                     current_ = BasicToken<Char>{
-                        BasicToken<Char>::Kind::Error, cur_.raw(), {}, true};
+                        BasicToken<Char>::Kind::Error, raw, {}, true};
                 } else {
                     current_ = classify_token(part, cfg_);
                 }
-                ++cur_;
             }
 
             typename BasicWinArgvView<Char>::iterator cur_;

@@ -1504,6 +1504,66 @@ int main() {
         expect(res.error().argv == "a");
     };
 
+    "cmdline_error_borrows_raw_name"_test = [] {
+        std::string_view cmdline{R"(--input-path=x "--count=oops")"};
+        auto             res = reopts::detail::parse_cmdline<ServerArgs>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "count");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "cmdline_unknown_borrows_raw_name"_test = [] {
+        std::string_view cmdline{R"("--bogus" x)"};
+        auto             res = reopts::detail::parse_cmdline<ServerArgs>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "bogus");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "cmdline_error_after_lookahead_borrows_raw_name"_test = [] {
+        std::string_view cmdline{R"(--input-path=x "--count" oops)"};
+        auto             res = reopts::detail::parse_cmdline<ServerArgs>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "count");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "cmdline_error_borrows_raw_cluster_char"_test = [] {
+        std::string_view cmdline{R"("-ax")"};
+        auto             res = reopts::detail::parse_cmdline<ClusterArgs>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        expect(res.error().argv == "x");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "cmdline_trailing_error_borrows_raw_value"_test = [] {
+        std::string_view cmdline{R"(--mode=x -- "a b")"};
+        auto             res = reopts::detail::parse_cmdline<TrailArgs>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::TrailingArgsNotSupported);
+        expect(res.error().argv == "a b");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "cmdline_quoted_prog_is_raw"_test = [] {
+        auto res = reopts::parse<ServerArgs>(
+            std::string_view{R"("my prog" --input-path=x --count=1)"}
+        );
+        expect(res.has_value());
+        expect(res->prog == "\"my prog\"");
+        expect(res->value.input_path == "x");
+        expect(res->value.count == 1);
+    };
+
     "span_cmdline_empty_ok"_test = [] {
         auto res = reopts::detail::parse_cmdline<TrailArgs>(std::string_view{"--mode=x"});
         expect(res.has_value());

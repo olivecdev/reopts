@@ -78,5 +78,7 @@ add_reopts_neg_test(neg_custom_clock)
 add_reopts_neg_test(neg_nested_chrono)
 add_reopts_neg_test(neg_fixed_span)
 add_reopts_neg_test(neg_wrong_width_span)
+add_reopts_neg_test(neg_cmdline_borrowed_view
+    EXPECTED_DIAGNOSTIC "parse_cmdline cannot store std::basic_string_view members")
 add_reopts_neg_test(neg_private_member)
 add_reopts_neg_test(neg_non_default_constructible)

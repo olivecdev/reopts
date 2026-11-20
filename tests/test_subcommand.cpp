@@ -171,6 +171,36 @@ int main() {
         expect(res2.error().code == reopts::ParseErrc::InvalidSubcommand);
     };
 
+    "subcommand_cmdline_quoted_token"_test = [] {
+        auto res = reopts::parse<Tool>(
+            std::string_view{R"(tool "add" --count 3 f.txt)"}
+        );
+        expect(res.has_value());
+        expect(std::holds_alternative<Add>(res->value.cmd));
+        expect(std::get<Add>(res->value.cmd).file == "f.txt");
+        expect(std::get<Add>(res->value.cmd).count == 3);
+    };
+
+    "bare_variant_cmdline_quoted_token"_test = [] {
+        auto res = reopts::parse<Cmds>(
+            std::string_view{R"(tool "add" --count 2 x.txt)"}
+        );
+        expect(res.has_value());
+        expect(std::holds_alternative<Add>(res->value));
+        expect(std::get<Add>(res->value).file == "x.txt");
+        expect(std::get<Add>(res->value).count == 2);
+    };
+
+    "bare_variant_cmdline_unknown_borrows_raw"_test = [] {
+        std::string_view cmdline{R"(tool "frobnicate")"};
+        auto             res = reopts::parse<Cmds>(cmdline);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
+        expect(res.error().argv == "frobnicate");
+        auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
+        expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
     "subcommand_wide"_test = [] {
         wchar_t const*                wargv[] = {L"put", L"f.txt"};
         std::span<wchar_t const* const> span{wargv, 2};

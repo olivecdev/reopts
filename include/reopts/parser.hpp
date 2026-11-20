@@ -130,6 +130,19 @@ namespace reopts {
         template <typename T, std::size_t Extent>
         struct is_span_like<std::span<T, Extent>> : std::true_type {};
 
+        /// Borrowed-view members cannot survive `parse_cmdline` dequoting.
+        template <typename T, typename Char>
+        struct is_borrowed_view : std::false_type {};
+
+        template <typename Char>
+        struct is_borrowed_view<std::basic_string_view<Char>, Char> : std::true_type {};
+
+        template <typename T, typename Char>
+        struct is_borrowed_view<std::optional<T>, Char> : is_borrowed_view<T, Char> {};
+
+        template <typename T, typename Alloc, typename Char>
+        struct is_borrowed_view<std::vector<T, Alloc>, Char> : is_borrowed_view<T, Char> {};
+
         // Span-shape message: names the span-shaped member and states the exact
         // rule (dynamic extent, matching width) it violates.
         template <std::meta::info Member>
@@ -899,6 +912,145 @@ namespace reopts {
             return specs;
         }
 
+        // Raw cmdline errors borrow caller storage: this walker replays
+        // dequoting while reporting each output character's raw source span.
+        // Error-only, no allocation.
+        template <typename Char, typename Fn>
+        constexpr std::size_t walk_dequoted(std::basic_string_view<Char> raw, Fn&& emit) {
+            auto const  quote = static_cast<Char>('"');
+            auto const  slash = static_cast<Char>('\\');
+            std::size_t out   = 0;
+            std::size_t i     = 0;
+            std::size_t n     = raw.size();
+            bool        in_quotes = false;
+            auto        put = [&](std::size_t begin, std::size_t end) {
+                emit(out, raw[begin], begin, end);
+                ++out;
+            };
+            while (i < n) {
+                if (raw[i] == slash) {
+                    std::size_t j = i;
+                    while (j < n && raw[j] == slash) {
+                        ++j;
+                    }
+                    std::size_t num = j - i;
+                    if (j < n && raw[j] == quote) {
+                        std::size_t half = num / 2;
+                        for (std::size_t k = 0; k < half; ++k) {
+                            put(i + 2 * k, i + 2 * k + 2);
+                        }
+                        if (num % 2 == 1) {
+                            put(j - 1, j + 1);
+                            i = j + 1;
+                        } else {
+                            i = j;
+                        }
+                        continue;
+                    }
+                    for (std::size_t k = 0; k < num; ++k) {
+                        put(i + k, i + k + 1);
+                    }
+                    i = j;
+                    continue;
+                }
+                if (raw[i] == quote) {
+                    if (in_quotes && i + 1 < n && raw[i + 1] == quote) {
+                        put(i, i + 2);
+                        i += 2;
+                        continue;
+                    }
+                    in_quotes = !in_quotes;
+                    ++i;
+                    continue;
+                }
+                put(i, i + 1);
+                ++i;
+            }
+            return out;
+        }
+
+        template <typename Char>
+        constexpr std::size_t dequoted_length(std::basic_string_view<Char> raw) {
+            return walk_dequoted(raw, [](std::size_t, Char, std::size_t, std::size_t) {});
+        }
+
+        template <typename Char>
+        constexpr std::basic_string_view<Char> raw_dequoted_range(
+            std::basic_string_view<Char> raw, std::size_t begin, std::size_t end
+        ) {
+            if (begin >= end) {
+                return {};
+            }
+            std::size_t total = 0;
+            std::size_t rb    = 0;
+            std::size_t re    = 0;
+            bool        begin_found = false;
+            total = walk_dequoted(
+                raw,
+                [&](std::size_t out, Char, std::size_t b, std::size_t e) {
+                    if (out == begin) {
+                        rb          = b;
+                        begin_found = true;
+                    }
+                    if (out + 1 == end) {
+                        re = e;
+                    }
+                }
+            );
+            if (!begin_found || end > total) {
+                return {};
+            }
+            return raw.substr(rb, re - rb);
+        }
+
+        template <typename Char>
+        constexpr std::basic_string_view<Char> raw_dequoted_name(
+            std::basic_string_view<Char> raw, std::size_t start, Char separator
+        ) {
+            std::size_t rb      = 0;
+            std::size_t re      = 0;
+            bool        started = false;
+            bool        ended   = false;
+            walk_dequoted(
+                raw,
+                [&](std::size_t out, Char c, std::size_t b, std::size_t e) {
+                    if (out < start || ended) {
+                        return;
+                    }
+                    if (!started) {
+                        started = true;
+                        rb      = b;
+                        re      = b;
+                    }
+                    if (c == separator) {
+                        ended = true;
+                        return;
+                    }
+                    re = e;
+                }
+            );
+            if (!started) {
+                return {};
+            }
+            return raw.substr(rb, re - rb);
+        }
+
+        // Raw-cmdline dequoting stores borrowed-view members in iterator
+        // buffers that die with the parse; reject those schemas up front.
+        template <typename Struct, typename Char>
+        consteval bool schema_has_borrowed_view() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            bool found = false;
+            template for (constexpr auto m : members) {
+                if constexpr (is_borrowed_view<typename[:type_of(m):], Char>::value) {
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         // Whether this parse width captures a `--` remainder; gates the extra
         // argv pre-scan (ADR-004).
         template <typename Struct, typename Char>
@@ -1214,29 +1366,25 @@ namespace reopts {
             };
             for (auto it = lexer.begin(); it != lexer.end(); ++it) {
                 detail::BasicToken<Char> token = *it;
-                // Stabilize dequoted cmdline views before lookahead can reuse
-                // the buffer; plain-view tokens are already stable (ADR-007).
-                std::array<Char, detail::kWinTokenMax> tok_buf{};
+                // Saved before any lookahead can advance/reuse the iterator
+                // buffer; cmdline errors map back into this caller slice.
+                std::basic_string_view<Char> raw_token{};
                 if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
-                    if (!(token.kind == detail::BasicToken<Char>::Kind::Error &&
-                          token.has_value) &&
-                        token.name.size() + token.value.size() <= tok_buf.size()) {
-                        std::size_t n = 0;
-                        auto        copy_into =
-                            [&](std::basic_string_view<Char> v) {
-                                std::size_t off = n;
-                                for (Char c : v) {
-                                    tok_buf[n++] = c;
-                                }
-                                return std::basic_string_view<Char>{
-                                    tok_buf.data() + off, v.size()};
-                            };
-                        auto name_copy  = copy_into(token.name);
-                        auto value_copy = copy_into(token.value);
-                        token.name      = name_copy;
-                        token.value     = value_copy;
-                    }
+                    raw_token = it.raw();
                 }
+                auto raw_name = [&](std::size_t start) {
+                    return detail::raw_dequoted_name<Char>(
+                        raw_token, start, cfg.param_value_separator
+                    );
+                };
+                auto raw_char = [&](std::size_t at) {
+                    return detail::raw_dequoted_range<Char>(raw_token, at, at + 1);
+                };
+                auto raw_whole = [&]() {
+                    return detail::raw_dequoted_range<Char>(
+                        raw_token, 0, detail::dequoted_length<Char>(raw_token)
+                    );
+                };
                 // Shared delivery for long and short named matches: negated
                 // `=value` rejection, presence-vs-value dispatch,
                 // spaced-value lookahead, func call, seen marking. Single
@@ -1245,15 +1393,30 @@ namespace reopts {
                 // value. `has_val` and `err` let clusters override the
                 // token's own flags/views. Returns the error to propagate,
                 // if any (else the caller `continue`s the outer token loop).
+                auto map_error = [&](BasicParseError<Char> e,
+                                     std::size_t subject_offset,
+                                     std::size_t subject_len) {
+                    if constexpr (std::is_same_v<
+                                      Lex, detail::BasicCmdlineLexer<Char>>) {
+                        auto mapped = subject_len == std::basic_string_view<Char>::npos
+                            ? raw_name(subject_offset)
+                            : detail::raw_dequoted_range<Char>(
+                                  raw_token, subject_offset, subject_offset + subject_len
+                              );
+                        if (mapped.empty() && !e.argv.empty()) {
+                            mapped = raw_token;
+                        }
+                        e.argv = mapped;
+                    }
+                    return e;
+                };
                 auto deliver = [&](std::size_t idx,
                                     bool negated,
                                     std::basic_string_view<Char> val,
                                     bool has_val,
                                     std::basic_string_view<Char> err)
                     -> std::optional<BasicParseError<Char>> {
-                    // Lookahead value staging for the cmdline path (see
-                    // below): survives adopting the probe iterator.
-                    std::array<Char, detail::kWinTokenMax> val_buf{};
+                    auto const& spec = specs[idx];
                     // The negated form never takes a value (`--no-sync=x`
                     // is not double negation, it is an error).
                     if (negated && has_val) {
@@ -1265,7 +1428,6 @@ namespace reopts {
                     // stays type-ignorant; the spec decides here in the
                     // parser. The same func delivers true/false via the
                     // `negated` bit.
-                    auto const& spec = specs[idx];
                     if (spec.is_counter || !spec.takes_value) {
                         if (has_val) {
                             return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
@@ -1288,7 +1450,10 @@ namespace reopts {
                             !probe.in_trailing()) {
                             if constexpr (std::is_same_v<
                                               Lex, detail::BasicCmdlineLexer<Char>>) {
-                                std::basic_string_view<Char> pv = probe->value;
+                                // Staged only on the cmdline lookahead arm;
+                                // argv keeps borrowing the caller token.
+                                std::array<Char, detail::kWinTokenMax> val_buf{};
+                                std::basic_string_view<Char>          pv = probe->value;
                                 if (pv.size() <= val_buf.size()) {
                                     for (std::size_t i = 0; i < pv.size(); ++i) {
                                         val_buf[i] = pv[i];
@@ -1300,6 +1465,13 @@ namespace reopts {
                                     // borrows the cmdline directly.
                                     val = pv;
                                 }
+                                it = std::move(probe);
+                                if (auto errc = spec.func(aggregate, val, negated);
+                                    errc.has_value()) {
+                                    return BasicParseError<Char>{*errc, err};
+                                }
+                                seen[idx] = true;
+                                return std::nullopt;
                             } else {
                                 val = probe->value;
                             }
@@ -1321,12 +1493,26 @@ namespace reopts {
                         negated = (idx != specs.size());
                     }
                     if (idx == specs.size()) {
-                        return BasicParseError<Char>{ParseErrc::InvalidParam, token.name};
+                        std::basic_string_view<Char> subject = token.name;
+                        if constexpr (std::is_same_v<
+                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject = raw_name(
+                                cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size()
+                            );
+                            if (subject.empty() && !token.name.empty()) {
+                                subject = raw_token;
+                            }
+                        }
+                        return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
                     }
                     if (auto err = deliver(
                             idx, negated, token.value, token.has_value, token.name
                         )) {
-                        return err;
+                        return map_error(
+                            *err,
+                            cfg.allow_bare_key_values() ? 0 : cfg.long_prefix.size(),
+                            std::basic_string_view<Char>::npos
+                        );
                     }
                     continue;
                 }
@@ -1341,12 +1527,22 @@ namespace reopts {
                         idx = match_short(token.name[0]);
                     }
                     if (idx == specs.size()) {
-                        return BasicParseError<Char>{ParseErrc::InvalidParam, token.name};
+                        std::basic_string_view<Char> subject = token.name;
+                        if constexpr (std::is_same_v<
+                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject = raw_name(1);
+                            if (subject.empty() && !token.name.empty()) {
+                                subject = raw_token;
+                            }
+                        }
+                        return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
                     }
                     if (auto err = deliver(
                             idx, false, token.value, token.has_value, token.name
                         )) {
-                        return err;
+                        return map_error(
+                            *err, 1, std::basic_string_view<Char>::npos
+                        );
                     }
                     continue;
                 }
@@ -1356,16 +1552,30 @@ namespace reopts {
                     // short, so a multi-char cluster carrying one is rejected
                     // (`-n=5` is fine; `-an=5` is not).
                     if (token.has_value) {
-                        return BasicParseError<Char>{ParseErrc::InvalidFormat, token.name};
+                        std::basic_string_view<Char> subject = token.name;
+                        if constexpr (std::is_same_v<
+                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject = raw_name(1);
+                            if (subject.empty() && !token.name.empty()) {
+                                subject = raw_token;
+                            }
+                        }
+                        return BasicParseError<Char>{ParseErrc::InvalidFormat, subject};
                     }
                     for (std::size_t i = 0; i < token.name.size(); ++i) {
                         Char ch = token.name[i];
-                        // Borrow the single char for error attribution: it
-                        // still aliases argv, like every other error view.
                         std::basic_string_view<Char> charview = token.name.substr(i, 1);
                         std::size_t                  idx     = match_short(ch);
                         if (idx == specs.size()) {
-                            return BasicParseError<Char>{ParseErrc::InvalidParam, charview};
+                            std::basic_string_view<Char> subject = charview;
+                            if constexpr (std::is_same_v<
+                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                                subject = raw_char(1 + i);
+                                if (subject.empty() && !charview.empty()) {
+                                    subject = raw_token;
+                                }
+                            }
+                            return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
                         }
                         std::optional<BasicParseError<Char>> err;
                         if (specs[idx].takes_value && !specs[idx].explicit_bool) {
@@ -1380,7 +1590,7 @@ namespace reopts {
                                 err = deliver(idx, false, {}, false, charview);
                             }
                             if (err) {
-                                return err;
+                                return map_error(*err, 1 + i, 1);
                             }
                             break;
                         }
@@ -1389,9 +1599,11 @@ namespace reopts {
                         // case passes has_val with an empty value to suppress
                         // the spaced lookahead — bundles don't steal
                         // arguments.
-                        err = deliver(idx, false, {}, specs[idx].explicit_bool, charview);
+                        err = deliver(
+                            idx, false, {}, specs[idx].explicit_bool, charview
+                        );
                         if (err) {
-                            return err;
+                            return map_error(*err, 1 + i, 1);
                         }
                     }
                     continue;
@@ -1416,6 +1628,19 @@ namespace reopts {
                         if (auto err = dispatch_subcommand(
                                 aggregate, token.value, remainder, cfg
                             )) {
+                            if constexpr (std::is_same_v<
+                                              Lex, detail::BasicCmdlineLexer<Char>>) {
+                                // The unknown-token error echoes `token.value`;
+                                // remap it to the caller's raw slice. Inner
+                                // alternative errors keep their own attribution.
+                                if (err->code == ParseErrc::InvalidSubcommand &&
+                                    err->argv.data() == token.value.data() &&
+                                    err->argv.size() == token.value.size()) {
+                                    return BasicParseError<Char>{
+                                        err->code, raw_whole()
+                                    };
+                                }
+                            }
                             return err;
                         }
                         for (std::size_t i = 0; i < specs.size(); ++i) {
@@ -1436,7 +1661,7 @@ namespace reopts {
                                 continue;
                             }
                             return BasicParseError<Char>{
-                                ParseErrc::TrailingArgsNotSupported, token.value
+                                ParseErrc::TrailingArgsNotSupported, raw_whole()
                             };
                         }
                     }
@@ -1448,13 +1673,23 @@ namespace reopts {
                         }
                     }
                     if (idx == specs.size()) {
+                        std::basic_string_view<Char> subject = token.value;
+                        if constexpr (std::is_same_v<
+                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject = raw_whole();
+                        }
                         return BasicParseError<Char>{
-                            ParseErrc::TrailingArgsNotSupported, token.value
+                            ParseErrc::TrailingArgsNotSupported, subject
                         };
                     }
                     if (auto errc = specs[idx].func(aggregate, token.value, false);
                         errc.has_value()) {
-                        return BasicParseError<Char>{*errc, token.value};
+                        std::basic_string_view<Char> subject = token.value;
+                        if constexpr (std::is_same_v<
+                                          Lex, detail::BasicCmdlineLexer<Char>>) {
+                            subject = raw_whole();
+                        }
+                        return BasicParseError<Char>{*errc, subject};
                     }
                     // Repeating (vector) specs accumulate: never marked
                     // seen, so a positional vector keeps consuming every
@@ -1471,7 +1706,11 @@ namespace reopts {
                 if (token.kind == detail::BasicToken<Char>::Kind::Error && token.has_value) {
                     return BasicParseError<Char>{ParseErrc::InvalidFormat, token.name};
                 }
-                return BasicParseError<Char>{ParseErrc::InvalidParam, token.name};
+                std::basic_string_view<Char> subject = token.name;
+                if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                    subject = raw_whole();
+                }
+                return BasicParseError<Char>{ParseErrc::InvalidParam, subject};
             }
 
             for (std::size_t i = 0; i < specs.size(); ++i) {
@@ -1640,6 +1879,11 @@ namespace reopts {
         BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>(),
         bool require_args           = true
     ) {
+        static_assert(
+            !detail::schema_has_borrowed_view<Struct, Char>(),
+            "reopts: parse_cmdline cannot store std::basic_string_view members; "
+            "use an owning member or parse(argv)"
+        );
         // arg_count: count lazily without materializing (empty counts as 0).
         std::size_t n = 0;
         for ([[maybe_unused]] auto arg : detail::BasicWinArgvView<Char>{cmdline}) {
@@ -1804,12 +2048,28 @@ namespace reopts {
                 std::unexpect, ParseErrc::InvalidFormat, it.raw()
             );
         }
-        std::basic_string_view<Char> tok = *it;
+        auto const                   raw_tok = it.raw();
+        std::basic_string_view<Char> tok     = *it;
+        using Iterator = typename detail::BasicWinArgvView<Char>::iterator;
+        std::optional<Iterator> held;
+        if (tok.data() != raw_tok.data() || tok.size() != raw_tok.size()) {
+            // Dequoted token aliases the splitter buffer; keep the iterator
+            // alive across `++it`, which reuses that buffer.
+            held.emplace(it);
+            tok = **held;
+        }
         ++it;
         auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), cfg);
         if (!matched) {
+            std::basic_string_view<Char> subject = matched.error().argv;
+            if (matched.error().code == ParseErrc::InvalidSubcommand &&
+                subject.data() == tok.data() && subject.size() == tok.size()) {
+                subject = detail::raw_dequoted_range<Char>(
+                    raw_tok, 0, detail::dequoted_length<Char>(raw_tok)
+                );
+            }
             return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                std::unexpect, matched.error().code, matched.error().argv
+                std::unexpect, matched.error().code, subject
             );
         }
         if constexpr (is_optional<T>::value) {
@@ -1892,7 +2152,7 @@ namespace reopts {
                 std::unexpect, ParseErrc::InvalidFormat, it.raw()
             );
         }
-        std::basic_string_view<Char> prog = *it;
+        std::basic_string_view<Char> prog = it.raw();
         ++it;
         using V = typename detail::subcommand_variant_of<T>::type;
         if constexpr (detail::is_variant<V>::value) {
