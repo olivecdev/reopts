@@ -41,10 +41,10 @@ Run the corpus, then fuzz briefly:
 
 ```sh
 cmake --preset fuzz && cmake --build --preset fuzz
-./build-fuzz/fuzz/fuzz_lexer fuzz/corpus/lexer -max_total_time=60
-./build-fuzz/fuzz/fuzz_cmdline fuzz/corpus/cmdline -max_total_time=60
-./build-fuzz/fuzz/fuzz_chunk_words fuzz/corpus/chunk -max_total_time=30
-./build-fuzz/fuzz/fuzz_style fuzz/corpus/style -max_total_time=30
+./build/fuzz/fuzz/fuzz_lexer fuzz/corpus/lexer -max_total_time=60
+./build/fuzz/fuzz/fuzz_cmdline fuzz/corpus/cmdline -max_total_time=60
+./build/fuzz/fuzz/fuzz_chunk_words fuzz/corpus/chunk -max_total_time=30
+./build/fuzz/fuzz/fuzz_style fuzz/corpus/style -max_total_time=30
 ```
 
 ## AFL++ engine tier (GCC)
@@ -68,7 +68,7 @@ value comparison.
 cmake --preset fuzz-afl && cmake --build --preset fuzz-afl
 ASAN_OPTIONS=abort_on_error=1:detect_leaks=0:symbolize=0 \
 AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 \
-afl-fuzz -i fuzz/corpus/engine -o out -m none -t 2000+ -- ./build-fuzz-afl/fuzz/fuzz_parse
+afl-fuzz -i fuzz/corpus/engine -o out -m none -t 2000+ -- ./build/fuzz-afl/fuzz/fuzz_parse
 ```
 
 The harness has a dual entry: `main()` under AFL++ and plain compilers

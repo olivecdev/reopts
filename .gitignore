@@ -1,7 +1,5 @@
 .direnv/
 build/
-build-fuzz/
-build-fuzz-afl/
 # libFuzzer runtime: generated corpus units, crashes, logs. Seed files
 # (fuzz/corpus/*/seed*) are curated and committed; everything else the
 # fuzzer writes back is local-only — minimize before promoting anything.

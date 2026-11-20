@@ -1,3 +1,4 @@
+include("${reopts_SOURCE_DIR}/cmake/ReoptsDevWarnings.cmake")
 # Fuzzer tiers, invariants, and usage live in docs/fuzzing.md.
 option(REOPTS_FUZZ_ENGINE "Build the full-engine harness (needs GCC -freflection; pairs with AFL++)" OFF)
 

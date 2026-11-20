@@ -7,23 +7,50 @@
     },
     "configurePresets": [
         {
-            "name": "default",
-            "displayName": "Unit tests (GCC, P2996 reflection)",
-            "description": "ctest suite incl. parse_struct; needs a reflection-capable GCC",
-            "generator": "Unix Makefiles",
-            "binaryDir": "${sourceDir}/build",
+            "name": "base",
+            "hidden": true,
+            "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
                 "REOPTS_BUILD_TESTS": "ON",
                 "REOPTS_FUZZ": "OFF"
             }
         },
         {
+            "name": "default",
+            "displayName": "Developer iteration",
+            "description": "Debug unit tests; warnings shown but not fatal.",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "ci",
+            "displayName": "Continuous integration",
+            "description": "Debug unit tests with warnings as errors, then package.",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "REOPTS_WERROR": "ON"
+            }
+        },
+        {
+            "name": "san",
+            "displayName": "Sanitizers",
+            "description": "Debug + ASan/UBSan for the test suite (GCC/Clang only).",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "REOPTS_WERROR": "ON",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+            }
+        },
+        {
             "name": "fuzz",
             "displayName": "libFuzzer harnesses (Clang + ASan + UBSan)",
-            "description": "Lexer/chunk-words/cmdline/style tiers; needs Clang (no reflection there anyway)",
-            "generator": "Unix Makefiles",
-            "binaryDir": "${sourceDir}/build-fuzz",
+            "description": "Lexer/chunk-words/cmdline/style tiers; needs Clang (no reflection there anyway).",
+            "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_CXX_COMPILER": "clang++",
@@ -34,15 +61,24 @@
         {
             "name": "fuzz-afl",
             "displayName": "AFL++ engine harness (GCC + P2996 reflection)",
-            "description": "Full parse() surface under AFL++; needs afl-g++-fast on PATH (nix devshell provides aflplusplus). Sanitizers always on; coverage comes from the wrapper.",
-            "generator": "Unix Makefiles",
-            "binaryDir": "${sourceDir}/build-fuzz-afl",
+            "description": "Full parse() surface under AFL++; needs afl-g++-fast on PATH. Sanitizers always on; coverage comes from the wrapper.",
+            "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_CXX_COMPILER": "afl-g++-fast",
                 "REOPTS_BUILD_TESTS": "OFF",
                 "REOPTS_FUZZ": "ON",
                 "REOPTS_FUZZ_ENGINE": "ON"
+            }
+        },
+        {
+            "name": "prod",
+            "displayName": "Production packaging",
+            "description": "Release build for packagers. No extra flags: packagers inject their own.",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "REOPTS_BUILD_TESTS": "OFF"
             }
         }
     ],
@@ -52,12 +88,24 @@
             "configurePreset": "default"
         },
         {
+            "name": "ci",
+            "configurePreset": "ci"
+        },
+        {
+            "name": "san",
+            "configurePreset": "san"
+        },
+        {
             "name": "fuzz",
             "configurePreset": "fuzz"
         },
         {
             "name": "fuzz-afl",
             "configurePreset": "fuzz-afl"
+        },
+        {
+            "name": "prod",
+            "configurePreset": "prod"
         }
     ],
     "testPresets": [
@@ -67,6 +115,68 @@
             "output": {
                 "outputOnFailure": true
             }
+        },
+        {
+            "name": "ci",
+            "configurePreset": "ci",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "san",
+            "configurePreset": "san",
+            "output": {
+                "outputOnFailure": true
+            }
+        }
+    ],
+    "packagePresets": [
+        {
+            "name": "ci-package",
+            "configurePreset": "ci",
+            "generators": ["TGZ"]
+        }
+    ],
+    "workflowPresets": [
+        {
+            "name": "default",
+            "steps": [
+                { "type": "configure", "name": "default" },
+                { "type": "build", "name": "default" },
+                { "type": "test", "name": "default" }
+            ]
+        },
+        {
+            "name": "ci",
+            "steps": [
+                { "type": "configure", "name": "ci" },
+                { "type": "build", "name": "ci" },
+                { "type": "test", "name": "ci" },
+                { "type": "package", "name": "ci-package" }
+            ]
+        },
+        {
+            "name": "san",
+            "steps": [
+                { "type": "configure", "name": "san" },
+                { "type": "build", "name": "san" },
+                { "type": "test", "name": "san" }
+            ]
+        },
+        {
+            "name": "fuzz",
+            "steps": [
+                { "type": "configure", "name": "fuzz" },
+                { "type": "build", "name": "fuzz" }
+            ]
+        },
+        {
+            "name": "fuzz-afl",
+            "steps": [
+                { "type": "configure", "name": "fuzz-afl" },
+                { "type": "build", "name": "fuzz-afl" }
+            ]
         }
     ]
 }

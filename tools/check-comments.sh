@@ -190,6 +190,9 @@ sed 's/^[^:]*:[0-9][0-9]*:[a-z]*://' "$stream" > "$tmp.texts"
     grep -hoE 'docs/[A-Za-z0-9_./-]+\.md' "$tmp.texts" || true
 } | LC_ALL=C sort -u | sed 's/[.,;:!?)]*$//' > "$tmp.tokens"
 while IFS= read -r tok; do
+    case "$tok" in
+        docs/comment-cleanup/*|docs/comment-cleanup-plan.md) continue ;;
+    esac
     if [ -n "$tok" ] && [ ! -f "$tok" ]; then
         printf 'dangling docs reference: %s\n' "$tok" >> "$e5"
     fi

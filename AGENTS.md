@@ -19,16 +19,27 @@ users to deserialize command line arguments into a user-defined struct.
 
 Rely on `clang-format` and `clang-tidy` to enforce a consistent coding style.
 
+Keep CMake declarative: plain commands and simple `if()`s, no generator-expression
+soup, no metaprogramming. A small stamping helper is fine only where it removes real
+duplication (the `try_compile` neg-test harness, the shared dev-warnings target in
+`cmake/`); consumer-facing behavior (targets, options, install exports) must read
+top to bottom.
+
 ## Build and test
 
 ```sh
-cmake --preset default -DREOPTS_WERROR=ON
-cmake --build --preset default -j2
-ctest --preset default --output-on-failure
+cmake --workflow --preset ci
 ```
 
-Sanitizers (also a CI job): configure with `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined
--fno-omit-frame-pointer"` and the matching `-DCMAKE_EXE_LINK_EXE_FLAGS`, then build and run ctest.
+Per-step equivalent (and the other tiers):
+
+```sh
+cmake --preset ci
+cmake --build --preset ci -j2
+ctest --preset ci --output-on-failure
+```
+
+Sanitizers (also a CI job): `cmake --workflow --preset san`.
 
 Fuzz tiers: `cmake --preset fuzz` (Clang libFuzzer: lexer, chunk-words, cmdline, style) and `cmake
 --preset fuzz-afl` (AFL++ engine harness, needs `afl-g++-fast`). Fuzz design and per-harness

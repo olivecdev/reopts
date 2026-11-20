@@ -15,9 +15,9 @@ configure time, not a fallback path.
 ## Install
 
 ```sh
-cmake --preset default        # or your own configure
-cmake --build --preset default
-cmake --install build --prefix /your/prefix
+cmake --preset prod            # or default, or your own configure
+cmake --build --preset prod
+cmake --install build/prod --prefix /your/prefix
 ```
 
 What lands under `<prefix>`:
@@ -26,7 +26,7 @@ What lands under `<prefix>`:
 |---|---|
 | `include/reopts/*.hpp`, `include/reopts/detail/*.hpp` | the library (single `FILE_SET HEADERS`) |
 | `lib[64]/cmake/reopts/reoptsConfig.cmake` | classic CMake-script export (`reopts::reopts`) |
-| `lib[64]/cmake/reopts/reoptsConfigVersion.cmake` | version file (`find_package(reopts 0.0.1 CONFIG)`; `ARCH_INDEPENDENT`, header-only) |
+| `lib[64]/cmake/reopts/reoptsConfigVersion.cmake` | version file (`find_package(reopts 0.0.1 CONFIG)`; `ARCH_INDEPENDENT`, header-only, `SameMajorVersion`) |
 | `lib[64]/cps/reopts/reopts.cps` | CPS package file (see below; CMake ≥ 4.3 only) |
 
 ## Consuming via CMake
@@ -46,6 +46,12 @@ carries `c++26` as a compile feature plus `-freflection` as a compile
 option (present when the package was built with GCC 16+; a consumer on
 a toolchain without reflection fails regardless — the headers require
 P2996).
+
+Compatibility is `SameMajorVersion`: a request is satisfied by any
+installed version with the same major number. While the major is 0 this
+does not distinguish minors (`0.5.0` satisfies `0.0.1`), so treat every
+`0.x` bump as potentially breaking; the gate engages at the `1.0`
+boundary (`1.x` never satisfies a `0.x` request, and vice versa).
 
 ## The CPS file (`install(PACKAGE_INFO)`)
 

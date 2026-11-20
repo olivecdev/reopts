@@ -1,12 +1,30 @@
-find_package(ut REQUIRED)
+include("${reopts_SOURCE_DIR}/cmake/ReoptsDevWarnings.cmake")
+find_package(ut QUIET)
+if(NOT TARGET Boost::ut)
+    set(UT_VERSION v2.3.1)
+    set(UT_HEADER_DIR "${CMAKE_BINARY_DIR}/_deps/ut-${UT_VERSION}")
+    set(UT_HEADER "${UT_HEADER_DIR}/boost/ut.hpp")
+    if(NOT EXISTS "${UT_HEADER}")
+        file(
+            DOWNLOAD
+                https://raw.githubusercontent.com/boost-ext/ut/${UT_VERSION}/include/boost/ut.hpp
+                "${UT_HEADER}"
+            EXPECTED_HASH SHA256=5be9e228ba9055917e5c98a042858ae624ca9285e985b8297bd3ac2e2e49967d
+            TLS_VERIFY ON
+            TIMEOUT 60
+        )
+    endif()
+    add_library(ut INTERFACE)
+    target_include_directories(ut SYSTEM INTERFACE "${UT_HEADER_DIR}")
+    add_library(Boost::ut ALIAS ut)
+endif()
 
 # Per-target -freflection: reflection TUs opt in, lexer TUs stay free.
 function(add_reopts_test name source)
-    cmake_parse_arguments(ARG "REFLECTION" "" "" ${ARGN})
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
     target_compile_features(${name} PRIVATE cxx_std_26)
-    if(ARG_REFLECTION)
+    if("REFLECTION" IN_LIST ARGN)
         target_compile_options(${name} PRIVATE -freflection)
     endif()
     add_test(NAME ${name} COMMAND ${name})

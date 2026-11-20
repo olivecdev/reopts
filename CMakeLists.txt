@@ -15,6 +15,7 @@
 cmake_minimum_required(VERSION 3.30)
 project(reopts VERSION 0.0.1
     DESCRIPTION "C++26 static-reflection command line parser"
+    HOMEPAGE_URL "https://olivec.dev"
     LANGUAGES CXX)
 
 option(REOPTS_BUILD_TESTS "Build reopts tests" ${PROJECT_IS_TOP_LEVEL})
@@ -45,15 +46,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
     target_compile_options(reopts INTERFACE -freflection)
 endif()
 
-# Private warning set for our own targets (tests, fuzz harnesses).
-add_library(reopts_dev_warnings INTERFACE)
-target_compile_options(reopts_dev_warnings INTERFACE
-    $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wall;-Wextra>
-    $<$<CXX_COMPILER_ID:MSVC>:/W4>
-    $<$<AND:$<BOOL:${REOPTS_WERROR}>,$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>>:-Werror>
-    $<$<AND:$<BOOL:${REOPTS_WERROR}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
-)
-
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
@@ -73,7 +65,7 @@ install(EXPORT reoptsTargets
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY AnyNewerVersion
+    COMPATIBILITY SameMajorVersion
     ARCH_INDEPENDENT
 )
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/reoptsConfigVersion.cmake"
@@ -100,9 +92,17 @@ if(REOPTS_BUILD_TESTS)
             "got ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
     endif()
     include(CTest)
-    add_subdirectory(tests)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
 endif()
 
 if(REOPTS_FUZZ)
     add_subdirectory(fuzz)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL)
+    set(CPACK_PACKAGE_VENDOR "olivec.dev")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
+    include(CPack)
 endif()

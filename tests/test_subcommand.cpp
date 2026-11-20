@@ -9,12 +9,12 @@
 
 namespace {
     struct Add {
-        [[=reopts::Pos]] std::string file;
+        [[=reopts::Pos]] std::string file  = {};
         int                          count = 0;
     };
 
     struct [[=reopts::Alternate{"rm"}]] [[=reopts::Help{"Remove things."}]] Remove {
-        [[=reopts::Pos]] std::string file;
+        [[=reopts::Pos]] std::string file  = {};
         bool                         force = false;
     };
 
@@ -34,11 +34,11 @@ namespace {
     };
 
     struct Put {
-        [[=reopts::Pos]] std::wstring file;
+        [[=reopts::Pos]] std::wstring file = {};
     };
 
     struct Drop {
-        [[=reopts::Pos]] std::wstring file;
+        [[=reopts::Pos]] std::wstring file = {};
     };
 
     struct WTool {

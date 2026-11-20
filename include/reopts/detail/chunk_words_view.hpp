@@ -69,7 +69,7 @@ namespace reopts::detail {
             typename std::basic_string_view<Char>::iterator iter_       = {};
             typename std::basic_string_view<Char>::iterator end_        = {};
             typename std::basic_string_view<Char>::iterator word_start_ = {};
-            std::basic_string_view<Char>                    current_word_;
+            std::basic_string_view<Char>                    current_word_ = {};
             bool                                            has_value_ = false;
 
             static constexpr bool is_lower(Char val) {

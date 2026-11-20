@@ -67,7 +67,7 @@ namespace {
 
     struct CounterArgs {
         [[= reopts::Count]] int verbosity = 0;
-        std::string             input;
+        std::string             input     = {};
     };
 
     struct VerboseCopy {
@@ -302,7 +302,7 @@ namespace {
     };
 
     struct PsAdd {
-        std::string file;
+        std::string file = {};
     };
 
     struct [[=reopts::Alternate{"rm"}]] PsRemove {
@@ -482,7 +482,7 @@ int main() {
         auto bad = reopts::parse_value<int, wchar_t>(L"\u00e9");
         expect(!bad.has_value());
         expect(bad.error() == reopts::ParseErrc::InvalidFormat);
-        wchar_t const neg[] = {(wchar_t)-1};
+        wchar_t const neg[] = {static_cast<wchar_t>(-1)};
         auto bad2 =
             reopts::parse_value<int, wchar_t>(std::wstring_view{neg, 1});
         expect(!bad2.has_value());
@@ -1270,7 +1270,7 @@ int main() {
     "chrono_classic_locale_weekday_names_with_numerics_unaffected"_test = [] {
         using namespace std::chrono;
         struct GlobalGuard {
-            std::locale prev;
+            std::locale prev      = {};
             bool        installed = false;
             GlobalGuard() {
                 try {
