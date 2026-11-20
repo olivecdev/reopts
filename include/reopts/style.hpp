@@ -74,20 +74,27 @@ struct BasicLexerConfig {
     Char                         param_value_separator = Char{};
     std::basic_string_view<Char> trailing_delimiter    = {};
 
+    /// True when shorts may cluster: a short prefix exists and is not the
+    /// same single character as the long prefix.
     constexpr bool allow_short_clustering() const {
         return short_prefix != Char{} && !detail::is_sv_single_char(long_prefix, short_prefix);
     }
 
+    /// True when a trailing delimiter is configured; otherwise `--` is data.
     constexpr bool allow_trailing_args() const { return !trailing_delimiter.empty(); }
 
+    /// True when a short prefix is configured; otherwise shorts are disabled.
     constexpr bool allow_short_names() const { return short_prefix != Char{}; }
 
+    /// True when the alphabet accepts bare `name<sep>value` pairs: both
+    /// prefixes disabled and a separator configured.
     constexpr bool allow_bare_key_values() const {
         return long_prefix.empty() && short_prefix == Char{} &&
                param_value_separator != Char{};
     }
 };
 
+/// Narrow/wide configuration aliases. Same semantics, matched to the parse width.
 using LexerConfig  = BasicLexerConfig<char>;
 using WLexerConfig = BasicLexerConfig<wchar_t>;
 
@@ -121,6 +128,7 @@ concept CliStyle = NamingStyle<Style, Char> && requires {
 /// Models `CliStyle` for both `char` and `wchar_t` (narrow specs are
 /// ASCII; wide tokens match via widening, still allocation-free).
 struct GNUStyle {
+    /// Alphabet for the requested width: `--long`, `-s`, `=` values, `--` trailing.
     template <typename Char>
     static constexpr BasicLexerConfig<Char> lexer_config() {
         if constexpr (std::is_same_v<Char, char>) {
@@ -140,6 +148,7 @@ struct GNUStyle {
         }
     }
 
+    /// Identifier words become lowercase kebab-case (`input_path` -> `input-path`).
     static constexpr std::string convert_identifier_to_cli_case(std::string_view identifier) {
         std::string out;
         bool        first = true;
@@ -155,6 +164,7 @@ struct GNUStyle {
         return out;
     }
 
+    /// Same word mapping as the narrow overload, for wide identifiers.
     static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view identifier) {
         std::wstring out;
         bool         first = true;
@@ -205,6 +215,7 @@ static_assert(CliStyle<GNUStyle, wchar_t>);
 /// Enum *values* still match exactly: `parse_value` is style-agnostic
 /// by design (see `CliStyle`).
 struct PowerShellStyle {
+    /// Alphabet for the requested width: `-Name`, `:` values, `--` trailing, no shorts.
     template <typename Char>
     static constexpr BasicLexerConfig<Char> lexer_config() {
         if constexpr (std::is_same_v<Char, char>) {
@@ -224,6 +235,7 @@ struct PowerShellStyle {
         }
     }
 
+    /// Identifier words become PascalCase (`input_path` -> `InputPath`).
     static constexpr std::string convert_identifier_to_cli_case(std::string_view identifier) {
         std::string out;
         for (auto word : identifier | detail::chunk_words) {
@@ -239,6 +251,7 @@ struct PowerShellStyle {
         return out;
     }
 
+    /// Same word mapping as the narrow overload, for wide identifiers.
     static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view identifier) {
         std::wstring out;
         for (auto word : identifier | detail::chunk_words) {

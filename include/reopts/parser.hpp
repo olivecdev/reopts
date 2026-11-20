@@ -26,31 +26,51 @@
 #include <vector>
 
 namespace reopts {
+    /// Stable parse error codes. `code` is API; `argv` borrows input text.
     enum class ParseErrc {
+        /// Empty input: no `argv[0]`/no command-line token. Never a parse of nothing.
         NoArguments,
+        /// Empty attached or spaced value for a member that is not `optional`.
         EmptyValue,
+        /// Unparsable value, a value where presence-only was required, or an
+        /// otherwise malformed parameter token.
         InvalidFormat,
+        /// Enum mismatch only. Bad subcommands are `InvalidSubcommand`.
         InvalidChoice,
+        /// Reserved codes; currently unused.
         NoKVSeparator,
+        /// Unknown named parameter or short option character.
         InvalidParam,
+        /// Reserved codes; currently unused.
         MissingParamPrefix,
+        /// A required named or positional member received no value. Narrow
+        /// errors borrow the spec name (or positional label); wide errors
+        /// carry an empty view.
         MissingRequiredParam,
+        /// Extra positional input with nowhere to put it, or a `--`
+        /// remainder with no borrowable argv span.
         TrailingArgsNotSupported,
-        // Unknown subcommand name (exact primary-or-alias match failed).
-        // Kept distinct from `InvalidChoice` (reserved for value choices)
-        // so callers can distinguish "bad subcommand" from "bad value".
+        /// Unknown subcommand name (exact primary-or-alias match failed).
+        /// Kept distinct from `InvalidChoice` (reserved for value choices)
+        /// so callers can distinguish "bad subcommand" from "bad value".
         InvalidSubcommand,
     };
 
+    /// Parse failure: a stable code plus the offending input text. Both
+    /// fields borrow; the error never owns a string.
     template <typename Char>
     struct BasicParseError {
+        /// Stable machine-readable failure code.
         ParseErrc                    code;
+        /// Offending input slice: argv element, raw command-line range, or
+        /// spec name for narrow missing-required errors.
         std::basic_string_view<Char> argv;
 
         explicit BasicParseError(ParseErrc c, std::basic_string_view<Char> argument = {}) :
             code(c), argv(argument) {}
     };
 
+    /// Narrow/wide error aliases. Same semantics, matched to the parse width.
     using ParseError  = BasicParseError<char>;
     using WParseError = BasicParseError<wchar_t>;
 
@@ -259,21 +279,32 @@ namespace reopts {
     /// check (so `optional<T>` still clears on empty without calling you)
     /// — which makes it work for plain, `optional`, and `vector` members
     /// alike. Failures surface as your returned `ParseErrc`
-    /// (`InvalidFormat` for a bad ULID, usually). Specializing is the
-    /// opt-in; unspecialized, `has_custom_parser` is false and parsing
-    /// falls through to the built-ins below.
+    /// (`InvalidFormat` for a bad ULID, usually). Specialize at namespace
+    /// scope next to your type, before the first `parse<T>` use; narrow
+    /// and wide are independent specializations. The parser extends no
+    /// lifetime to a custom result, so a borrowing `T` must only return
+    /// storage the caller already owns.
     template <typename T, typename Char>
     struct value_parser;
 
+    /// True when `value_parser<T, Char>::parse(text)` has the accepted
+    /// custom-parser signature: `static std::expected<T, ParseErrc>`.
     template <typename T, typename Char>
     concept has_custom_parser = requires(std::basic_string_view<Char> text) {
         { value_parser<T, Char>::parse(text) } -> std::same_as<std::expected<T, ParseErrc>>;
     };
 
-    /// Generic value parser over `basic_string_view<C>`. Narrow (`char`)
-    /// uses `from_chars` directly; wide (`wchar_t`) transcodes ASCII through
-    /// a stack buffer (no heap) and reuses the narrow path for arithmetic,
-    /// while string-like/bool/enum compare natively.
+    /// Generic value parser over `basic_string_view<C>`. Empty means
+    /// `nullopt` for `optional`, `EmptyValue` otherwise; a custom parser
+    /// runs before every built-in. The built-ins are: same-width
+    /// `string_view` borrows the input view; owning string/path types copy
+    /// it; lowercase bool literals (`true/false/1/0/yes/no/on/off/y/n`)
+    /// parse exactly; arithmetic consumes the whole text (`from_chars`,
+    /// with one leading `+` normalized away and non-ASCII wide text
+    /// rejected through a stack buffer); enums match an enumerator name
+    /// exactly (`InvalidChoice` on mismatch); `optional` recurses.
+    /// `std::chrono` members are not parsed here: include
+    /// `<reopts/chrono.hpp>`. Anything else fails loudly at the use site.
     template <typename T, typename Char>
     constexpr std::expected<T, ParseErrc> parse_value(std::basic_string_view<Char> str) {
         if (str.empty()) {
@@ -363,7 +394,7 @@ namespace reopts {
         }
     }
 
-    // Narrow convenience: keeps `parse_value<T>("...")` working with literals.
+    /// Narrow convenience: `parse_value<T>("...")` parses from `char`.
     template <typename T>
     constexpr std::expected<T, ParseErrc> parse_value(std::string_view str) {
         return parse_value<T, char>(str);
@@ -2085,8 +2116,18 @@ namespace reopts {
     /// cmdline token, borrowed into the response) and parses the rest.
     /// `T` is a struct (plain, or holding the subcommand variant) or a
     /// bare `std::variant<...>` — optionally `optional` — dispatching on
-    /// the first token with no globals. One rule everywhere: `parse()`
-    /// owns prog handling; the engine underneath never sees it.
+    /// the first token with no globals. The schema is the accessible direct
+    /// non-static data members in declaration order; hidden members fail
+    /// the build, while base classes, statics, and functions are ignored.
+    /// `T` (and every bare-variant alternative) must be
+    /// default-constructible with assignable members. Plain values are required; `optional`, `vector`, `bool`, and
+    /// counters are not. A trailing `std::span<Char const* const>` member
+    /// must be last and captures the argv `--` remainder contiguously
+    /// (empty without `--`); a variant slot must be last with no span or
+    /// top-level positionals. Every `args` element must be non-null; empty input
+    /// is `NoArguments`. `Style` selects naming, negation, and matching;
+    /// `cfg` varies the lexer alphabet at runtime. One rule everywhere:
+    /// `parse()` owns prog handling; the engine underneath never sees it.
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
         std::span<Char const* const> args,
@@ -2115,7 +2156,8 @@ namespace reopts {
     }
 
     /// `main`/`wmain` form: `parse<T>(argc, argv)`. `Char` deduces from
-    /// `argv`; `prog` borrows `argv[0]`.
+    /// `argv`; `prog` borrows `argv[0]`. A non-positive `argc` or null
+    /// `argv` is `NoArguments`; otherwise the span contract above applies.
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
         int argc,
@@ -2133,7 +2175,11 @@ namespace reopts {
     }
 
     /// Raw-command-line form (`GetCommandLineW()` style): the first token
-    /// is `prog`, the rest parses (and dispatches) as usual.
+    /// is `prog`, the rest parses (and dispatches) as usual. An empty
+    /// command line is `NoArguments`; otherwise the span contract above
+    /// applies, except borrowed-view members are rejected at compile time:
+    /// a span member stays empty and any `--` remainder is
+    /// `TrailingArgsNotSupported`.
     template <typename T, typename Style = GNUStyle, typename Char>
     std::expected<Parsed<T, Char>, BasicParseError<Char>> parse(
         std::basic_string_view<Char> cmdline,
