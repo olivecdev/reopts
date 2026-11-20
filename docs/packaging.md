@@ -8,9 +8,12 @@ consumers need only the headers and a reflection-capable compiler
 it manually; the CPS-only case is noted below).
 
 No `__cpp_lib_reflection` / `__cpp_lib_define_static` branching:
-neither feature-test macro exists on the supported GCC 16 P2996
-implementation, so reflection is a hard requirement enforced at
-configure time, not a fallback path.
+neither library feature-test macro exists on the supported GCC 16 P2996
+implementation. The headers gate on the feature macro instead:
+`detail/reflection.hpp` fails fast unless `__cpp_lib_reflection` or
+`__cpp_impl_reflection` is defined (the latter covers the GCC 16 P2996
+implementation, defined only under `-freflection`), so reflection is a
+hard requirement enforced at include time, not a fallback path.
 
 ## Install
 

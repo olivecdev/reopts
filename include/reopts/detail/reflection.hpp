@@ -7,6 +7,10 @@
 // header-local `detail` block. Single-header internals stay where they
 // are used; only cross-header machinery lives here.
 
+#if !defined(__cpp_lib_reflection) && !defined(__cpp_impl_reflection)
+#error "reopts needs P2996 static reflection (GCC 16+ with -freflection)"
+#endif
+
 #include "reopts/annotations.hpp"
 
 #include <array>

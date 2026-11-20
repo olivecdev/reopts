@@ -18,6 +18,12 @@
 #include <spanstream>
 #include <vector>
 
+// constraints: GCC and Clang provide `__int128` only on 64-bit targets, MSVC has none.
+// Remove when a portable 128-bit integer replaces the extension.
+#ifndef __SIZEOF_INT128__
+#error "reopts/chrono.hpp needs unsigned __int128 (64-bit GCC or Clang)"
+#endif
+
 namespace reopts {
     namespace detail {
         template <typename T>
