@@ -22,20 +22,15 @@ add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
 add_reopts_test(reopts_help_chrono_tests test_help_chrono.cpp REFLECTION)
 add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
 
-# Two-TU ODR proof: the same schema parses in two TUs linked into one
-# executable (reflection NTTPs, specs tables, and the chrono
-# specializations must merge cleanly). Deliberately NO manual
-# -freflection here — the flag must arrive via reopts::reopts;
-# if propagation regresses, this target fails to compile.
+# Two-TU ODR proof: no manual -freflection, so the flag must arrive via
+# reopts::reopts; a propagation regression fails this target.
 add_executable(reopts_odr_tests test_odr_a.cpp test_odr_b.cpp)
 target_link_libraries(reopts_odr_tests PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
 target_compile_features(reopts_odr_tests PRIVATE cxx_std_26)
 add_test(NAME reopts_odr_tests COMMAND reopts_odr_tests)
 
-# Compile-fail tests: each TU under neg/ must NOT compile.
-# Inverted `try_compile` at configure time — success configures-fails.
-# This is the one shared mechanism for negative schema tests; do not
-# invent a second one.
+# Compile-fail tests: each neg/ TU must not compile. One inverted
+# `try_compile` mechanism; do not add a second.
 function(add_reopts_neg_test name)
     cmake_parse_arguments(ARG "" "EXPECTED_DIAGNOSTIC;FORBIDDEN_DIAGNOSTIC" "" ${ARGN})
     try_compile(OK

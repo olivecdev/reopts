@@ -3,7 +3,7 @@
 How tokenizing works, for maintainers. The lexer is deliberately
 type-ignorant: it classifies syntax (prefixes, separators, clusters) and
 never knows what a token means. All type decisions live in the parser
-(`docs/parser.md`).
+(`docs/parser.md`); design rationale lives in [`adr.md`](adr.md).
 
 File: `include/reopts/detail/lexer.hpp` (internal — users never name these;
 `parse()` fixes the lexer, styles customize through config values).

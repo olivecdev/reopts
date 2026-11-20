@@ -113,25 +113,17 @@ namespace reopts {
         template <typename T, typename Alloc>
         struct is_vector<std::vector<T, Alloc>> : std::true_type {};
 
-        /// Trailing-args capture: exactly `std::span<Char const* const>`
-        /// (dynamic extent — fixed extents cannot be assigned a
-        /// borrowed remainder and are rejected by the span-shape
-        /// assert in `make_spec`).
-        /// Pure partial-matching on the resolved member type: no `requires`,
-        /// no `::element_type` naming. (Those forms mis-evaluate to false for
-        /// span members inside the describe/make_spec consteval cascade — a
-        /// GCC reflection quirk — while plain specialization matching, like
-        /// `is_vector`/`is_optional` above, evaluates correctly.)
+        /// Trailing capture: exactly `std::span<Char const* const>`; fixed
+        /// extents fail the span-shape assert. Partial specialization avoids
+        /// the GCC cascade quirk noted in ADR-008.
         template <typename T, typename Char>
         struct is_trailing_span : std::false_type {};
 
         template <typename Char>
         struct is_trailing_span<std::span<Char const* const>, Char> : std::true_type {};
 
-        /// Any `std::span` shape (any element type, any extent): the
-        /// span-shape assert in `make_spec` decides per parse width
-        /// whether it is a usable trailing span. Same pure
-        /// partial-matching as above (no `requires` naming).
+        /// Any span shape; `make_spec` decides whether it is usable for the
+        /// parse width.
         template <typename T>
         struct is_span_like : std::false_type {};
 
@@ -160,12 +152,7 @@ namespace reopts {
             return is_trailing_span<typename[:type_of(Member):], Char>::value;
         }
 
-        // Span routing per caller: the parse path uses the
-        // instantiated width (a wrong-width or fixed-extent span falls
-        // to the named arm and trips the span-shape assert in
-        // `make_spec`); help renders width-agnostically (`Char=char`
-        // always) so it accepts either width and never asserts a shape
-        // it will not assign.
+        // Parse routes by the instantiated width; help accepts either width.
         template <std::meta::info Member, typename Char, bool ForHelp>
         consteval bool span_member_for() {
             if constexpr (ForHelp) {
@@ -191,11 +178,8 @@ namespace reopts {
             } -> std::same_as<std::from_chars_result>;
         };
 
-        // Chrono opt-in, defined in <reopts/chrono.hpp>: true for the
-        // `std::chrono::from_stream`-parseable types (durations, time
-        // points, calendrical). False by default so this header needs
-        // neither <chrono> nor <spanstream>; including <reopts/chrono.hpp>
-        // opts the chrono types in. Read by `select_setter` below.
+        // Chrono opt-in from <reopts/chrono.hpp>; false here keeps <chrono>
+        // and <spanstream> out. Read by `select_setter` (ADR-006).
         template <typename T>
         constexpr inline bool is_chrono_v = false;
 
@@ -207,10 +191,8 @@ namespace reopts {
             void* aggregate, std::basic_string_view<Char> value, bool negated
         );
 
-        /// ASCII-only equality between a narrow spec name and a (possibly
-        /// wide) token. CLI names derive from C++ identifiers, so they are
-        /// ASCII by construction; this keeps wide matching zero-alloc with no
-        /// transcoding tables and no wide immortal storage.
+        /// ASCII-only equality between a narrow spec name and a possibly wide
+        /// token; keeps wide matching allocation-free (ADR-002).
         template <typename Char>
         static constexpr bool ascii_equal(
             std::string_view sv, std::basic_string_view<Char> wide
@@ -409,11 +391,8 @@ namespace reopts {
         constexpr inline bool is_required_member_v =
             !is_optional<T>::value && !std::is_same_v<T, bool> && !is_vector<T>::value;
 
-        /// A description of a member for the runtime parser to evaluate.
-        /// `name` borrows narrow immortal storage (CLI names are ASCII by
-        /// construction); wide tokens match via ASCII widening, so no wide
-        /// immortal storage is needed and matching stays allocation-free.
-        /// `func` is per-`Char` since it consumes `basic_string_view<Char>`.
+        /// Runtime description of one member. `name` borrows narrow immortal
+        /// storage; wide matching widens ASCII. `func` is per-`Char`.
         template <typename Char>
         struct BasicParamSpec {
             std::string_view            name;
@@ -584,11 +563,8 @@ namespace reopts {
             }
         }
 
-        // Style-decided name comparator for the erased loop: the loop is
-        // shared across all structs in the TU, so the Style-specific
-        // spelling match travels as a function pointer (like the
-        // subcommand hook), chosen constevally per parse. Shorts and
-        // enum values stay exact by design (see `CliStyle`).
+        // Style comparator for the erased loop, chosen constevally per parse;
+        // shorts and enums stay exact (ADR-003, ADR-008).
         template <typename Style, typename Char>
         consteval auto select_names_equal() {
             return &Style::template names_equal<Char>;
@@ -653,14 +629,8 @@ namespace reopts {
             return ok;
         }
 
-        // Span arm of `make_spec`, selected by overload resolution on the
-        // tag (not by `if constexpr`): the named arm below is then never
-        // even instantiated for span members. An `if constexpr` here
-        // miscompiles on first cascade use — GCC instantiates the discarded
-        // `else` arm for the first span member seen, hitting the
-        // `parse_value` static_assert — even though the condition itself
-        // evaluates true (verified: the taken arm's `is_span` reaches the
-        // output when the assert is neutralized).
+        // Span arm selected by tag dispatch; an `if constexpr` discarded arm
+        // miscompiles on first use in this GCC cascade (ADR-008).
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
@@ -770,11 +740,7 @@ namespace reopts {
             }
         }
 
-        // Subcommand arm of `make_spec`, selected by overload resolution on
-        // the tag (same GCC discard-arm quirk as the span arm: an `if
-        // constexpr` here would instantiate `select_setter` for the variant
-        // member, hitting the `parse_value` static_assert). The false arm
-        // continues into the existing span routing above.
+        // Subcommand arm; same tag-dispatch reason as the span arm.
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
@@ -830,24 +796,16 @@ namespace reopts {
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);
             constexpr bool chrono_member = is_chrono_v<MemberType>;
-            // Schema validation first: identifier, spellings,
-            // annotation payloads — so a broken schema reports the schema
-            // defect, not a downstream routing assert. Messages are P2741
-            // consteval-built strings naming the offender.
+            // Validate the schema before routing; messages name the offender.
             static_assert(
                 std::meta::has_identifier(Member), anonymous_member_msg<Struct>()
             );
-            // Schema scope: only accessible direct non-static data
-            // members form the schema (base-class and static members are
-            // ignored, likewise). A hidden member would otherwise vanish
-            // silently — fail the build naming the struct instead. In
-            // `make_spec` so both the parse and help paths enforce it.
+            // Only accessible direct non-static data members form the schema;
+            // hidden members fail instead of vanishing (ADR-005).
             static_assert(
                 !struct_has_inaccessible_members<Struct>(), inaccessible_member_msg<Struct>()
             );
-            // ASCII-only CLI names: names derive from identifiers, but
-            // identifiers may carry non-ASCII bytes — reject at the schema,
-            // keeping the runtime widening compares valid.
+            // ASCII-only spellings keep runtime widening valid (ADR-002).
             static_assert(
                 is_ascii(cli_name_of<Style, Member>()), non_ascii_name_msg<Style, Member>()
             );
@@ -858,11 +816,8 @@ namespace reopts {
                     std::string(negated_cli_name_of<Style, Member>()) +
                     std::string("'; rename the member (CLI matching is ASCII-only)")
             );
-            // Empty spellings are unrepresentable: a non-positional
-            // member with an empty cli-case name (e.g. `_`) is a build
-            // error, not a silent positional. `BasicParamSpec::is_positional()`
-            // (empty name) is then reachable only through the explicit
-            // `[[=Pos]]` arm below — no separate bit needed.
+            // A non-positional member with an empty cli-case name is a build
+            // error; `is_positional()` then means explicit `[[=Pos]]` only.
             static_assert(
                 !std::meta::has_identifier(Member) || is_positional(Member) ||
                     !cli_name_of<Style, Member>().empty(),
@@ -883,10 +838,8 @@ namespace reopts {
                 !explicit_value || boolean,
                 "ExplicitValue applies only to bool (or optional<bool>) members"
             );
-            // No "chrono needs Format" assert: non-duration chrono types
-            // fall back to per-type default formats (explicit Format wins),
-            // and durations parse suffix syntax with no Format at all (an
-            // explicit Format on a duration fails in `assign_chrono`).
+            // Format is chrono-only; durations reject it in `assign_chrono`
+            // because they parse suffix syntax instead.
             static_assert(
                 !has_format(Member) || chrono_member,
                 "Format applies only to chrono types (for std::chrono members "
@@ -901,10 +854,8 @@ namespace reopts {
                 "This CLI style offers no negation (empty negation_prefix); "
                 "Negatable cannot be used with it"
             );
-            // Shorts need a style that can actually deliver them: a short
-            // prefix plus clustering (without clustering, `-ab` lexes as a
-            // long name, so shorts would be silently dead). Same coherence
-            // rule as the negation-prefix assert above.
+            // Shorts need a short prefix plus clustering, or they never reach
+            // the parser.
             static_assert(
                 !has_short_names(Member) ||
                     (Style::template lexer_config<char>().allow_short_names() &&
@@ -921,20 +872,14 @@ namespace reopts {
                 !has_short_names(Member) || short_chars_valid<Member>(),
                 "Short option chars must be ASCII letters (digits never match standalone; use a long option)"
             );
-            // Span shape: a span-typed member must be a usable
-            // trailing span for this caller (parse width, or either
-            // width for help) — a fixed extent or wrong width fails
-            // here, naming the member, instead of the `operator=` wall
-            // at assignment or the `parse_value` wall in the named arm.
+            // A span-typed member must be a usable trailing span for this
+            // caller (ADR-004).
             static_assert(
                 !is_span_like<MemberType>::value || span_member_for<Member, Char, ForHelp>(),
                 span_shape_msg<Member>()
             );
-            // Span capture is structural (which member, which width), not a
-            // value annotation: route to the span arm before the
-            // positional/named split. The subcommand slot routes first
-            // (same discarded-arm quirk as the span: tag dispatch, not `if
-            // constexpr`, keeps `select_setter` uninstantiated for it).
+            // Structural routing: subcommand slot first, then span, then the
+            // positional/named split.
             return make_spec_sub<Struct, Style, Member, Char, ForHelp>(
                 std::bool_constant<member_is_subcommand<Member>()>{}
             );
@@ -954,13 +899,8 @@ namespace reopts {
             return specs;
         }
 
-        // Whether `Struct` captures the `--` remainder into a span member
-        // for the width being parsed. Gates all span handling (including
-        // the extra argv pre-scan), so structs without one pay nothing.
-        // Width-specific: a wrong-width or fixed-extent span is not
-        // a trailing span here — it falls to the named arm and trips
-        // the span-shape assert in `make_spec` instead of the
-        // `operator=` wall at the assignment below.
+        // Whether this parse width captures a `--` remainder; gates the extra
+        // argv pre-scan (ADR-004).
         template <typename Struct, typename Char>
         consteval bool has_span_member() {
             static constexpr auto ctx = std::meta::access_context::current();
@@ -1187,15 +1127,10 @@ namespace reopts {
             return std::nullopt;
         }
 
-        // Type-erased token loop: per (Char, Lex) — four instantiations per
-        // TU, shared by all structs — instead of per (Struct, Style, Char,
-        // Lex). The wrapper supplies the consteval specs table, the
-        // aggregate as `void*`, the seen array, the subcommand hook
-        // (null when the struct declares no variant member), and the
-        // Style's name comparator (a function pointer, chosen constevally
-        // per parse); per-member stores still run through each spec's own
-        // `func`, instantiated per member. Match scans are raw
-        // index loops, so the loop instantiates no ranges machinery either.
+        // Shared token loop: four instantiations per TU, independent of the
+        // struct. The wrapper supplies specs, aggregate, seen set, subcommand
+        // hook, and comparator; per-member stores stay in `spec.func`.
+        // See ADR-008.
         template <typename Char, typename Lex>
         std::optional<BasicParseError<Char>> parse_loop(
             Lex lexer,
@@ -1279,13 +1214,8 @@ namespace reopts {
             };
             for (auto it = lexer.begin(); it != lexer.end(); ++it) {
                 detail::BasicToken<Char> token = *it;
-                // Cmdline tokens may alias the iterator's dequote buffer,
-                // which the spaced-value lookahead below reuses. Stabilize
-                // the short name/value here so the loop body (and `err`
-                // attribution after a consuming lookahead) never observes
-                // clobbered views. Fast-path tokens borrowing the cmdline
-                // can exceed the cap; those views are already stable and
-                // are kept as-is (overflow errors likewise borrow raw).
+                // Stabilize dequoted cmdline views before lookahead can reuse
+                // the buffer; plain-view tokens are already stable (ADR-007).
                 std::array<Char, detail::kWinTokenMax> tok_buf{};
                 if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
                     if (!(token.kind == detail::BasicToken<Char>::Kind::Error &&
@@ -1347,13 +1277,9 @@ namespace reopts {
                         seen[idx] = true;
                         return std::nullopt;
                     }
-                    // Negated value-taking bools (`[[=Explicit]] [[=No]]`)
-                    // behave like bare presence: no lookahead theft.
-                    // Probe-and-adopt (not advance-and-restore): the probe
-                    // has its own dequote buffer, so the current token's
-                    // (stabilized) views are never clobbered; on a miss
-                    // `it` is untouched. `val` is copied into this frame
-                    // so adopting the probe afterwards cannot move it.
+                    // Probe with a copied iterator so a miss leaves `it`
+                    // untouched and a cmdline probe cannot clobber the current
+                    // views (ADR-007).
                     if (!has_val && !negated) {
                         auto probe = it;
                         ++probe;
@@ -1550,14 +1476,9 @@ namespace reopts {
 
             for (std::size_t i = 0; i < specs.size(); ++i) {
                 if (specs[i].is_required && !seen[i]) {
-                    // Spec names are narrow immortal; for the wide error
-                    // borrow the spec text is ASCII so widening is trivial
-                    // — but ParseError must borrow from argv. Fall back to
-                    // the first argv element is wrong; instead borrow an
-                    // empty view with the right code. (Narrow path borrows
-                    // the spec name directly; positionals borrow
-                    // `positional_label` since `name` is empty for them.)
-                    // Wide stays empty by design (documented in api.md).
+                    // Wide errors cannot borrow narrow immortal names, so they
+                    // carry an empty view; narrow borrows the spec name or
+                    // positional label (ADR-005).
                     if constexpr (std::is_same_v<Char, char>) {
                         std::string_view label = specs[i].name.empty()
                             ? specs[i].positional_label
@@ -1584,14 +1505,8 @@ namespace reopts {
         Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
-        // Schema requirements: the struct is value-initialized below
-        // (`Struct result{}`), and every parsed member is assigned
-        // through a splice — so the struct must be
-        // default-constructible. Name it instead of leaking the
-        // value-init error. (Member assignability — no const/reference
-        // members — and default-constructible variant alternatives are
-        // documented in `docs/api.md`; their errors already point at
-        // the member or alternative.)
+        // The struct is value-initialized and members are assigned through
+        // splices; name the default-constructibility failure (ADR-005).
         static_assert(
             std::is_default_constructible_v<Struct>,
             detail::not_default_constructible_msg<Struct>()

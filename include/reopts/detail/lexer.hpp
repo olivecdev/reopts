@@ -22,13 +22,8 @@ namespace reopts::detail {
     /// never touch the buffer and stay unbounded views into the cmdline.
     constexpr inline std::size_t kWinTokenMax = 1024;
 
-    /// CRT/`CommandLineToArgvW` dequoting of one raw splitter token into
-    /// `buf`. Implements backslash runs (`2n`/`2n+1`), quote toggling,
-    /// mid-token quote removal, and `""` inside quotes as a literal `"`.
-    /// Unterminated quotes are treated as closed at the end. Returns false
-    /// when the dequoted output would exceed `Cap` (overflow, no partial
-    /// write); the caller surfaces an explicit error. `constexpr`, no
-    /// allocation, `Char`-generic.
+    /// Dequotes one raw splitter token into `buf`. Returns false when the
+    /// output would exceed `Cap`; no partial write, no allocation.
     template <typename Char, std::size_t Cap>
     static constexpr bool try_dequote_win_token(
         std::basic_string_view<Char> raw, std::array<Char, Cap>& buf, std::size_t& out_len
@@ -405,15 +400,10 @@ namespace reopts::detail {
 
     // --- Windows/raw-cmdline support (zero-alloc) ---------------------------
 
-    /// Lazy splitter for raw command lines (`GetCommandLineW()` style)
-    /// with `CommandLineToArgvW`-equivalent dequoting: backslash runs follow
-    /// the `2n`/`2n+1` rules, `"` toggles quoting (even backslashes) or
-    /// yields a literal quote (odd), `""` inside quotes is a literal `"`,
-    /// mid-token quotes are removed (`a"b c"d` -> `ab cd`), and an
-    /// unterminated quote is treated as closed at the end. Tokens without
-    /// quotes or backslashes borrow the cmdline directly (zero-copy fast
-    /// path); others dequote into a stack buffer capped at `kWinTokenMax`
-    /// (`overflow()` then reports the overlong token instead of truncating).
+    /// Lazy splitter for raw command lines with `CommandLineToArgvW`-equivalent
+    /// dequoting (ADR-007). Plain tokens borrow the cmdline; the rest use a
+    /// per-iterator `kWinTokenMax` buffer and report `overflow()` instead of
+    /// truncating.
     template <typename Char>
     class BasicWinArgvView : public std::ranges::view_interface<BasicWinArgvView<Char>> {
       public:
@@ -567,12 +557,9 @@ namespace reopts::detail {
     using WinArgvView  = BasicWinArgvView<char>;
     using WWinArgvView = BasicWinArgvView<wchar_t>;
 
-    /// Lexer directly over a raw command-line string (no argv array, no
-    /// vector). Splits via `BasicWinArgvView` then reuses `classify_token`,
-    /// so all token rules stay shared with the argv lexer. Dequotes each
-    /// raw token into this iterator's own stack buffer (never aliasing the
-    /// splitter's buffer); overlong quoted tokens become `Error` tokens
-    /// instead of silent misparses.
+    /// Lexer over a raw command-line string: split via `BasicWinArgvView`,
+    /// then reuse `classify_token`. Each iterator owns its dequote buffer;
+    /// overlong quoted tokens become `Error` tokens.
     template <typename Char>
     class BasicCmdlineLexer {
       public:

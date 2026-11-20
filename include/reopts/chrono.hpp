@@ -4,15 +4,10 @@
 //   SPDX-License-Identifier: Apache-2.0
 //
 
-// Chrono support: date/time members of `std::chrono::from_stream`-parseable
-// types (time points like `sys_days`, calendrical) parse with per-type
-// default formats (explicit `[[=Format{...}]]` overrides); durations parse
-// unit-suffix syntax (`500ms`, `2s`, `1min`) and take no Format. Include
-// this header when a CLI struct has date/time/duration members;
-// <reopts/parser.hpp> alone leaves them unparseable (its error hints back
-// here). Pulls <chrono> + <spanstream> (~0.7s of compile time in a full
-// TU), so it stays out of the default include path; the
-// <reopts/reopts.hpp> facade includes it.
+// Chrono support: durations parse unit suffixes; date/time types use
+// `from_stream` with per-type defaults (explicit `[[=Format{...}]]`
+// overrides). Include this header for chrono members; it keeps <chrono> and
+// <spanstream> out of the default include path (ADR-006).
 
 #include "reopts/parser.hpp"
 
@@ -53,25 +48,15 @@ namespace reopts {
             }
         }
 
-        // Routing opt-ins for `is_chrono_v` (false by default in
-        // parser.hpp): all durations, all time points, and the
-        // calendrical types. Specializations are explicitly `inline`
-        // because this header is included in many TUs and the two-TU ODR
-        // test links them together. Routing is deliberately broad — `select_setter`
-        // sends every chrono member to `assign_chrono`, which rejects
-        // payloads `from_stream` cannot parse (steady/file/custom clocks)
-        // with a message naming the member and the supported types (see
-        // the unsupported-payload gate there). The `optional`/`vector` wrapper
-        // specializations recurse so wrappers route like the plain type.
+        // `is_chrono_v` opt-ins, explicitly `inline` for the two-TU ODR test.
+        // Routing is broad; `assign_chrono` rejects unparseable payloads
+        // (ADR-006).
         template <typename Rep, typename Period>
         constexpr inline bool is_chrono_v<std::chrono::duration<Rep, Period>> = true;
         template <typename Clock, typename Duration>
         constexpr inline bool is_chrono_v<std::chrono::time_point<Clock, Duration>> = true;
-        // Chrono works through the member wrappers: `optional`/`vector`
-        // of a chrono type routes to `assign_chrono` like the plain type
-        // (durations parse suffix syntax, the rest `from_stream`). Without
-        // this header the primary stays false and members fail loudly in
-        // `parse_value` with the include hint.
+        // Wrappers recurse to the plain chrono routing; without this header
+        // the primary stays false and `parse_value` reports the include hint.
         template <typename T>
         constexpr inline bool is_chrono_v<std::optional<T>> = is_chrono_v<T>;
         template <typename T, typename Alloc>
@@ -573,13 +558,9 @@ namespace reopts {
             }
         }
 
-        // Chrono member assignment across the three supported shapes —
-        // plain, `optional` (empty clears), `vector` (appends) — for both
-        // grammars: durations parse suffix syntax and take no Format (an
-        // explicit one fails the build — it would be silently dead), the
-        // rest reads `from_stream` with the effective format. Nested
-        // wrappers (`optional<vector<...>>`) are unsupported member
-        // shapes for any type and fail loudly here too.
+        // Assign across plain, `optional` (empty clears), and `vector`
+        // (appends) shapes. Durations take no Format; other chrono types use
+        // the effective format. Nested wrappers fail loudly (ADR-006).
         template <typename Struct, std::meta::info Member, typename Char>
         std::optional<ParseErrc> assign_chrono(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/

@@ -27,10 +27,7 @@ struct is_optional : std::false_type {};
 template <typename T>
 struct is_optional<std::optional<T>> : std::true_type {};
 
-// Primitive: CLI spellings are ASCII by construction. Every member
-// CLI name, negated name, and `Alternate` alias is checked against
-// this in `make_spec` (and the subcommand check), so the runtime
-// widening compares stay valid with no transcoding tables.
+// Primitive for the ASCII-only spelling rule (ADR-002).
 consteval bool is_ascii(std::string_view s) {
     for (char c : s) {
         auto uc = static_cast<unsigned char>(c);
@@ -113,13 +110,9 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         }
     }
 
-    // Fixed-array annotation payloads (`Alternate::name`,
-    // `Format::fmt`, `Help::text`) are NUL-padded, so a non-NUL byte
-    // after the first NUL means the stored string was silently
-    // truncated. Terminal-safety note: these payloads render verbatim
-    // (help text, error labels); rejecting embedded NULs — and control
-    // characters in spellings below — keeps a schema from smuggling
-    // truncated text or terminal escapes past review.
+    // Fixed-array annotation payloads are NUL-padded; a non-NUL byte after
+    // the first NUL means truncation. Embedded NULs and control characters in
+    // spellings are rejected (ADR-005).
     template <std::size_t N>
     consteval bool fixed_payload_clean(char const (&arr)[N]) {
         bool seen_nul = false;
@@ -133,11 +126,9 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         return true;
     }
 
-    // One `Alternate` spelling validated as a CLI spelling: non-empty,
-    // ASCII, no style separator/control characters.
-    // Subcommand aliases additionally must not start with `-`:
-    // subcommand dispatch matches positional tokens, which never carry
-    // a dash prefix, so such an alias would be silently unreachable.
+    // One `Alternate` spelling: non-empty, ASCII, no separator/control
+    // characters. Subcommand aliases also cannot start with `-`, since
+    // dispatch only sees positional tokens.
     template <typename Style>
     consteval bool cli_spelling_valid(
         std::string_view spelling, bool is_subcommand_alias
@@ -178,10 +169,8 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         return ok;
     }
 
-    // At most one annotation (first-wins was silent), no embedded
-    // NUL. One function serves members and structs (`^^Struct`): both
-    // are annotation targets. Enforced in `make_spec` (members),
-    // `parse_struct_impl` (struct blurb), and `describe_help`.
+    // At most one annotation, no embedded NUL. Serves members and structs;
+    // enforced by `make_spec`, `parse_struct_impl`, and `describe_help`.
     template <std::meta::info Target>
     consteval bool format_annotations_valid() {
         static constexpr auto found = std::define_static_array(
@@ -236,11 +225,8 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
                            "supported in a reopts schema");
     }
 
-    // Schema scope: only accessible direct non-static data members
-    // form the schema. True when the struct hides members from the
-    // caller's access context (private/protected) that would otherwise
-    // be silently ignored — same context query as the member
-    // enumeration, so the two always agree.
+    // True when private/protected members would vanish from the schema;
+    // uses the same access context as member enumeration (ADR-005).
     template <typename Struct>
     consteval bool struct_has_inaccessible_members() {
         return std::meta::has_inaccessible_nonstatic_data_members(
@@ -256,9 +242,8 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
                            "make every parsed member public");
     }
 
-    // Schema requirements: the schema struct is value-initialized by the
-    // parse, so it (and, for subcommands, each variant alternative)
-    // must be default-constructible.
+    // The schema struct and each subcommand alternative are
+    // value-initialized, so they must be default-constructible (ADR-005).
     template <typename Struct>
     consteval std::string not_default_constructible_msg() {
         return std::string("reopts: struct '") + target_tag<^^Struct>() +

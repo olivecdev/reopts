@@ -1,26 +1,9 @@
 #pragma once
 
-// Help-text rendering for reopts structs.
-//
-// The source strings live in `[[=reopts::Help{"..."}]]` annotations (a
-// msgid, stored statically like `Format`/`Alternate`). Rendering is a
-// runtime operation that allocates — the one documented exception to the
-// library's zero-alloc rule: help prints once on a cold path, and
-// translated lengths are unknowable at compile time anyway.
-//
-// Localization needs no library coupling: pass any callable as the
-// translator (default is identity). The translator sees ONLY human
-// sentences — struct blurb, per-param descriptions, section headers,
-// `(required)` / `(repeatable)` markers — never option names,
-// placeholders, or the program name, so the CLI contract stays stable
-// across locales. A gettext user passes e.g.
-// `[](std::string_view s) { return std::string{gettext(std::string{s}.c_str())}; }`
-// (the temporary keeps the lookup null-terminated); the library itself
-// never includes gettext.
-//
-// Help renders narrow (`char`) text for every struct, including
-// `wchar_t` CLIs: CLI names are ASCII by construction, and help-output
-// encoding is the application's decision, not the parser's.
+// Help-text rendering. `[[=Help{"..."}]]` supplies msgids; rendering
+// allocates on this cold path. The translator sees only human sentences, so
+// localisation never changes the CLI contract. Output is narrow for every
+// struct. See ADR-001 and ADR-010.
 
 #include "reopts/detail/reflection.hpp"
 #include "reopts/parser.hpp"
@@ -160,12 +143,8 @@ namespace detail {
         return out;
     }
 
-    // Static description of every member, in declaration order. Reuses
-    // `make_spec` (same validation asserts as parsing) with `Char=char`
-    // and `ForHelp=true`: only the narrow names are needed, the setter
-    // is never instantiated (help renders without <reopts/chrono.hpp>
-    // and without per-width span assignment), and span detection stays
-    // width-agnostic.
+    // Static description in declaration order. Reuses `make_spec` with
+    // `Char=char` and `ForHelp=true`, so no setter is instantiated.
     template <typename Struct, typename Style>
     consteval auto describe_help() {
         // Struct blurb (member payloads are checked in make_spec

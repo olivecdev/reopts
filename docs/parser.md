@@ -1,7 +1,8 @@
 # reopts parser — developer docs
 
 How the parsing engine works, for maintainers. User-facing behavior lives in
-`docs/api.md`; this file explains the machinery that implements it.
+`docs/api.md`; this file explains the machinery that implements it. The
+reasoning behind the design lives in [`adr.md`](adr.md).
 
 File: `include/reopts/parser.hpp` (engine + public entry points),
 `include/reopts/chrono.hpp` (chrono support, split out for compile time).

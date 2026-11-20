@@ -1,16 +1,16 @@
 # reopts Architecture Decision Records
 
-Status: seed created in Phase 2; each record is provisional until Phase 3.
+Status: accepted.
 Scope: decisions that shape the public contract, lifetime model, compile-time
 validation, build strategy, and documentation ownership.
 
-Each record is being migrated out of code comments and developer docs. Until
-Phase 3 finishes, the code and `docs/parser.md` / `docs/lexer.md` remain the
-detailed source; this file is the single destination for the decisions.
+This file is the single home for design rationale. Public normative contracts
+live in the headers, `docs/parser.md` and `docs/lexer.md` describe the
+machinery, and code comments keep only local implementation notes.
 
 ## ADR-001 Zero allocation, borrow model, and cold-path exceptions
 
-Status: provisional.
+Status: accepted.
 
 Context: `reopts` is a header-only parser over `argv` or a raw command line.
 The input outlives the parse call, so most parsed values can borrow it. The
@@ -46,7 +46,7 @@ scratch-buffer contract.
 
 ## ADR-002 ASCII-only CLI names and wide matching by widening
 
-Status: provisional.
+Status: accepted.
 
 Context: CLI names derive from C++ identifiers. Identifiers can contain
 non-ASCII source characters, but option matching must work for both `char` and
@@ -79,7 +79,7 @@ requirement.
 
 ## ADR-003 Styles are lexer configuration, not lexer types
 
-Status: provisional.
+Status: accepted.
 
 Context: GNU, PowerShell, and bare-key-value command lines differ in syntax
 alphabet (prefixes, separators, clustering, naming), not in token structure.
@@ -108,7 +108,7 @@ Revisit if a style needs a structurally different tokenization model.
 
 ## ADR-004 Trailing remainder ownership: `--` span and subcommand slots
 
-Status: provisional.
+Status: accepted.
 
 Context: Two schema shapes own the unconsumed trailing command line: a
 `std::span<Char const* const>` member after `--`, and a subcommand variant.
@@ -123,10 +123,15 @@ Decision:
 - On the raw command-line path there is no argv to borrow from: a span member
   stays empty and any `--` remainder is `TrailingArgsNotSupported`.
 - A subcommand slot is a `std::variant` member, optionally wrapped in
-  `std::optional`. It must be last, with no span member and no top-level
-  positionals alongside it: the first positional token is the subcommand name.
+  `std::optional` (making the subcommand optional). It must be last, with no
+  span member and no top-level positionals alongside it: the first positional
+  token is the subcommand name.
+- A bare top-level `std::variant` (optionally `std::optional`) uses the same
+  dispatch without a wrapper struct or globals.
 - Subcommand dispatch consumes the remainder and recursively parses it through
   the same engine entry points. The outer loop ends at dispatch.
+- Positionals follow strict declaration order. A positional vector consumes
+  every positional from its order onward, so nothing fillable may follow it.
 
 Consequences:
 
@@ -138,7 +143,7 @@ requirement.
 
 ## ADR-005 Compile-time schema validation and error borrowing
 
-Status: provisional.
+Status: accepted.
 
 Context: Reflection lets the library inspect a schema before parsing. Broken
 schemas should fail the build with a message that names the offending member,
@@ -156,6 +161,16 @@ Decision:
   positional/repeating order.
 - Duplicate detection includes synthesized negated spellings and subcommand
   aliases; case-only collisions fail under folding styles too.
+- Hidden private/protected members fail instead of disappearing from the
+  schema. Base-class members, static data members, and member functions are
+  ignored.
+- The schema struct must be default-constructible; parsed members must be
+  assignable; each variant alternative must also be default-constructible.
+- Annotation payloads reject embedded NULs. Spellings reject control
+  characters and style separators so a schema cannot smuggle truncated text
+  or terminal escapes past review.
+- Negative schema tests use one inverted `try_compile` mechanism, so a TU
+  that unexpectedly compiles fails configuration.
 - Runtime errors use `ParseErrc` plus a borrowed `BasicParseError` view.
   Missing-required borrows the spec name on narrow paths; wide paths use an
   empty view because there is no argv text to borrow. `message()` renders on
@@ -166,13 +181,15 @@ Consequences:
 - Authoring mistakes surface early and point at schema elements.
 - The binary carries validation machinery only as consteval work; runtime
   parsing does not revalidate.
+- Validation cannot repair a schema; any schema the library cannot prove safe
+  at compile time is rejected rather than accepted with a runtime fallback.
 
 Revisit if reflection capabilities or diagnostic facilities change enough to
 make a different validation strategy cheaper or clearer.
 
 ## ADR-006 Chrono contract: suffixes, formats, exact paths, limits
 
-Status: provisional.
+Status: accepted.
 
 Context: Chrono support is split into its own header to keep `<chrono>` and
 `<spanstream>` out of the default include path. Durations and calendar/time
@@ -185,6 +202,8 @@ Decision:
   cast. Unsigned representations reject negative inputs.
 - Bare duration numbers count in the target period. Units are lowercase ASCII:
   `ns us ms s m min h d w`. Durations take no `Format`.
+- At most 19 fractional digits are significant; extra digits are consumed and
+  dropped, consistent with truncation toward zero.
 - Time points and calendrical types use `from_stream` with an explicit
   `Format` when present, otherwise a per-type default format. Full consumption
   is enforced; trailing junk is `InvalidFormat`.
@@ -208,7 +227,7 @@ if chrono parsing gains a different default format.
 
 ## ADR-007 Raw command line dequoting, fixed caps, iterator/token lifetime
 
-Status: provisional.
+Status: accepted.
 
 Context: Windows-style raw command lines have no argv array. The library splits
 and dequotes lazily, and the parser's spaced-value lookahead copies/advances
@@ -226,7 +245,8 @@ Decision:
 - Splitting and classification stay fused; no argv vector is materialized.
 - The raw-cmdline `prog` is the verbatim first raw token, not a dequoted value.
   The splitter still dequotes during tokenization, so the first-token overflow
-  rejection remains.
+  rejection remains. Plain tokens are unbounded cmdline views; only quoted or
+  backslash-processed tokens touch the fixed buffer.
 - Command-line errors borrow raw caller slices. An error-only mapping helper
   recovers the raw option name, value, or cluster character so messages keep
   their logical subject. Raw views are captured before lookahead can advance
@@ -254,7 +274,7 @@ borrowed-storage lifetimes.
 
 ## ADR-008 Type-erased parse loop and compile-time strategy
 
-Status: provisional.
+Status: accepted.
 
 Context: A fully templated parser would instantiate the token loop per
 `(Struct, Style, Char, Lexer)`, increasing compile time and code size. The
@@ -268,12 +288,17 @@ Decision:
 - Per-struct data travels through four type-free channels: a `std::span` of
   consteval specs, a `void*` aggregate, a `std::span<bool>` seen set, and a
   subcommand hook. The style comparator is another function pointer.
-- Per-member assignment stays in `spec.func`, instantiated per member.
+- Per-member assignment stays in `spec.func`, instantiated per member. The
+  `void*` to `Struct*` static cast is a zero-instruction adjustment; inlining
+  is bounded by the indirect call itself.
 - The per-struct wrapper is thin: build specs, validate, create result/seen,
   run the shared loop, and assign trailing captures after parsing.
 - The loop uses raw index scans rather than ranges/algorithm machinery.
 - Span/subcommand factory arms use tag dispatch rather than `if constexpr`
-  because of a GCC reflection discard-arm quirk.
+  because of a GCC reflection discard-arm quirk: the discarded arm can be
+  instantiated for the first span member and hit a `parse_value` assert.
+- A two-translation-unit test links the same schema twice, so reflection
+  NTTPs, spec tables, and inline chrono specializations must merge cleanly.
 
 Consequences:
 
@@ -282,13 +307,15 @@ Consequences:
 - Erasure adds one predictable null check per positional token and one indirect
   subcommand call per parse. Measurements showed no counter regression and a
   net win after lexer fast paths.
+- The ODR test also verifies that `-freflection` reaches consumers through the
+  CMake interface target, not by manual flags.
 
 Revisit if compiler reflection support removes the discard-arm quirk or if
 whole-program optimization makes per-struct loops cheaper.
 
 ## ADR-009 Fuzzing split by compiler
 
-Status: provisional.
+Status: accepted.
 
 Context: On the supported toolchain split, Clang has libFuzzer but no P2996
 reflection, while GCC has reflection but no libFuzzer driver.
@@ -315,7 +342,7 @@ driver, or the supported compiler matrix changes.
 
 ## ADR-010 Public contract placement and documentation ownership
 
-Status: provisional.
+Status: accepted.
 
 Context: The public contract is currently split between header comments,
 `docs/api.md`, and developer docs. Duplicated prose drifts; comments should
@@ -327,7 +354,7 @@ Decision:
 - `docs/api.md` is a temporary source during migration and will be deleted
   after every normative contract and still-useful example has a header home.
 - ADR-level decisions live in this file; code comments keep only local
-  implementation rationale until Phase 3 removes duplicate decision essays.
+  implementation rationale.
 - Compiler/language constraints stay in code with one consistent marker; they
   are not ADRs.
 - Developer machinery docs stay in `docs/parser.md`, `docs/lexer.md`,
@@ -335,6 +362,10 @@ Decision:
   the headers.
 - Help text, error rendering, and parse entry points document their allocation
   and lifetime contracts at the declaration.
+- The help translator boundary is narrow by contract: it sees only human
+  sentences (blurbs, descriptions, section headers, markers), never option
+  names, placeholders, or `prog`. Applications inject gettext or another
+  localisation layer; the library never includes one.
 
 Consequences:
 
@@ -346,36 +377,11 @@ Consequences:
 Revisit if a generated reference or external documentation site becomes a
 product requirement.
 
-## Queue: decision-bearing code comments for Phase 3
+## Phase 3 resolution
 
-These blocks still carry decision prose that should move into the ADRs above
-before being removed:
+The Phase 2 queue is resolved. ADR-level rationale lives here; code comments
+retain only local invariants, mechanics, and compiler workarounds. The
+developer guides link back here for the reasoning behind the machinery.
 
-- `include/reopts/parser.hpp`
-  - zero-allocation / borrowing/narrow-vs-wide error contracts around
-    `BasicParseError`, `message`, `Parsed`, and the engine entry points
-    (ADR-001, ADR-005)
-  - ASCII widening and span/subcommand shape rules (ADR-002, ADR-004)
-  - type-erasure layout and GCC reflection quirks (ADR-008)
-  - raw-command-line token stabilization and fixed caps (ADR-007)
-- `include/reopts/chrono.hpp`
-  - exact suffix-duration conversion, classic-locale `from_stream`, default
-    formats, wrapper routing, and the chrono include quarantine (ADR-006)
-- `include/reopts/detail/reflection.hpp`
-  - validation scope, annotation payload rules, diagnostic messages, and
-    subcommand spelling checks (ADR-005)
-- `include/reopts/help.hpp`
-  - help allocation exception, translator boundary, narrow rendering, and
-    help-only instantiation rules (ADR-001, ADR-010)
-- `include/reopts/detail/lexer.hpp`
-  - dequoting rules, lazy split, zero-copy rules, and iterator protocol
-    (ADR-001, ADR-003, ADR-007)
-- CMake ODR/compile-fail comments
-  - two-translation-unit ODR coverage and the shared negative-schema mechanism
-    (ADR-005, ADR-008)
-
-## Next
-
-Phase 3 completes each record with explicit status, context, decision,
-consequences, and revisit conditions, then removes the queued rationale from
-code. See `docs/comment-cleanup/phase-03-adr-finalization.md`.
+Related documents: [parser engine](parser.md), [lexer](lexer.md),
+[fuzzing](fuzzing.md), [packaging](packaging.md).
