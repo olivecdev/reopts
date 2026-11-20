@@ -1,4 +1,4 @@
-// Help-only TU (M7): includes just <reopts/help.hpp> — no
+// Help-only TU: includes just <reopts/help.hpp> — no
 // <reopts/reopts.hpp>, no <reopts/chrono.hpp>. A struct with chrono
 // members must still build and render (help never instantiates
 // setters, so the parse_value wall is out of reach).

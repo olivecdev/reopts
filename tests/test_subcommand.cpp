@@ -230,7 +230,7 @@ int main() {
     };
 
     "empty_token_never_dispatches"_test = [] {
-        // M1: an explicit `""` argv element is a positional value, never
+        // An explicit `""` argv element is a positional value, never
         // a spelling — it cannot dispatch a subcommand slot or a bare
         // variant (empty spellings are unrepresentable).
         auto res = parse<Tool>({""});

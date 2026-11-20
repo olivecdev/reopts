@@ -1,4 +1,4 @@
-// PR fuzz harness: raw-cmdline path (zero-alloc).
+// Fuzz harness: raw-cmdline path (zero-alloc).
 // Invariants: splitter termination + coverage, CmdlineLexer == Lexer-on-split
 // (shared classify_token), narrow/wide Kind parity.
 #include <cstdint>

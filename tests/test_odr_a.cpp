@@ -1,4 +1,4 @@
-// TU 1 of the L6 two-TU ODR proof: parses the shared schema.
+// TU 1 of the two-TU ODR proof: parses the shared schema.
 #include "odr_args.hpp"
 
 namespace reopts_odr {

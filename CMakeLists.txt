@@ -39,7 +39,7 @@ target_sources(reopts INTERFACE
 )
 target_compile_features(reopts INTERFACE cxx_std_26)
 
-# P2996 reflection for consumers (L6): the headers need `-freflection`
+# P2996 reflection for consumers: the headers need `-freflection`
 # to parse, so propagate it automatically — `find_package` consumers
 # never pass it by hand. A plain option under a configure-time
 # compiler check, not a genex: the CPS `install(PACKAGE_INFO)` export

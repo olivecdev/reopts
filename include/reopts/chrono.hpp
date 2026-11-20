@@ -56,12 +56,12 @@ namespace reopts {
         // Routing opt-ins for `is_chrono_v` (false by default in
         // parser.hpp): all durations, all time points, and the
         // calendrical types. Specializations are explicitly `inline`
-        // (L6): this header is included in many TUs and the two-TU ODR
+        // because this header is included in many TUs and the two-TU ODR
         // test links them together. Routing is deliberately broad — `select_setter`
         // sends every chrono member to `assign_chrono`, which rejects
         // payloads `from_stream` cannot parse (steady/file/custom clocks)
         // with a message naming the member and the supported types (see
-        // the H6 gate there). The `optional`/`vector` wrapper
+        // the unsupported-payload gate there). The `optional`/`vector` wrapper
         // specializations recurse so wrappers route like the plain type.
         template <typename Rep, typename Period>
         constexpr inline bool is_chrono_v<std::chrono::duration<Rep, Period>> = true;
@@ -71,7 +71,7 @@ namespace reopts {
         // of a chrono type routes to `assign_chrono` like the plain type
         // (durations parse suffix syntax, the rest `from_stream`). Without
         // this header the primary stays false and members fail loudly in
-        // `parse_value` with the include hint, as before.
+        // `parse_value` with the include hint.
         template <typename T>
         constexpr inline bool is_chrono_v<std::optional<T>> = is_chrono_v<T>;
         template <typename T, typename Alloc>
@@ -255,8 +255,8 @@ namespace reopts {
         // comparison against `lowest()`/`max()`, so no float→integer
         // out-of-range conversion exists on any `long double` width
         // (unsigned reps reject negatives via `lowest() == 0`; a zero
-        // magnitude with `-` is still zero). Only floating `Rep` keeps the
-        // historical `long double` path, documented as approximate.
+        // magnitude with `-` is still zero). Only floating `Rep` uses the
+        // `long double` path, documented as approximate.
         template <typename T>
         constexpr std::expected<T, ParseErrc> parse_suffix_duration(std::string_view str) {
             using Rep   = typename T::rep;
@@ -518,7 +518,7 @@ namespace reopts {
     }
 
     namespace detail {
-        // H6 gate: is this payload actually parseable — a duration, or a
+        // Unsupported-payload gate: is this payload actually parseable — a duration, or a
         // `from_stream`-supported type — through any wrapper nesting?
         // Decides between the "unsupported clock" diagnostic and the
         // nested-wrapper one: `optional<vector<steady>>` reports the
@@ -536,7 +536,7 @@ namespace reopts {
         template <typename T>
         constexpr bool chrono_payload_ok_v = chrono_payload_ok<T>::value;
 
-        // H6 message: names the member and the supported set.
+        // Unsupported-payload message: names the member and the supported set.
         template <std::meta::info Member>
         consteval std::string unsupported_chrono_msg() {
             return std::string("reopts: member '") + target_tag<Member>() +
@@ -578,7 +578,7 @@ namespace reopts {
         // grammars: durations parse suffix syntax and take no Format (an
         // explicit one fails the build — it would be silently dead), the
         // rest reads `from_stream` with the effective format. Nested
-        // wrappers (`optional<vector<...>>`) were never supported member
+        // wrappers (`optional<vector<...>>`) are unsupported member
         // shapes for any type and fail loudly here too.
         template <typename Struct, std::meta::info Member, typename Char>
         std::optional<ParseErrc> assign_chrono(
@@ -637,7 +637,7 @@ namespace reopts {
                 );
                 return std::nullopt;
             } else if constexpr (is_chrono_v<T> && !chrono_payload_ok_v<T>) {
-                // H6: the payload is a time point `from_stream` cannot
+                // The payload is a time point `from_stream` cannot
                 // parse (steady/file/custom clock, through any wrapper
                 // nesting). Fail here with the supported set — not in the
                 // overload wall inside `parse_member_chrono`. Sits ahead
@@ -676,8 +676,8 @@ namespace reopts {
             } else if constexpr (
                 is_chrono_v<T> && !detail::is_optional<T>::value && !detail::is_vector<T>::value
             ) {
-                // Plain supported chrono (the H6 gate above already
-                // rejected unparseable payloads; the L2 constraint keeps
+                // Plain supported chrono (the gate above already rejected
+                // unparseable payloads; the nesting constraint keeps
                 // nested wrappers out of this arm).
                 auto result = parse_member_chrono<Member, T, Char>(value);
                 if (!result) {

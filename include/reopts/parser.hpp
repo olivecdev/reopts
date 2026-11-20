@@ -106,7 +106,7 @@ namespace reopts {
         template <typename T>
         struct is_vector : std::false_type {};
 
-        // Any allocator (M2): `std::pmr::vector<T>` and custom
+        // Any allocator: `std::pmr::vector<T>` and custom
         // allocators route, repeat, and require exactly like
         // `std::vector<T>`. Chrono's `unwrap_vector`/`is_chrono_v`
         // already match `<T, Alloc>`, so chrono pmr vectors follow.
@@ -128,7 +128,7 @@ namespace reopts {
         template <typename Char>
         struct is_trailing_span<std::span<Char const* const>, Char> : std::true_type {};
 
-        /// Any `std::span` shape (any element type, any extent): the M3
+        /// Any `std::span` shape (any element type, any extent): the
         /// span-shape assert in `make_spec` decides per parse width
         /// whether it is a usable trailing span. Same pure
         /// partial-matching as above (no `requires` naming).
@@ -138,7 +138,7 @@ namespace reopts {
         template <typename T, std::size_t Extent>
         struct is_span_like<std::span<T, Extent>> : std::true_type {};
 
-        // M3 message: names the span-shaped member and states the exact
+        // Span-shape message: names the span-shaped member and states the exact
         // rule (dynamic extent, matching width) it violates.
         template <std::meta::info Member>
         consteval std::string span_shape_msg() {
@@ -160,7 +160,7 @@ namespace reopts {
             return is_trailing_span<typename[:type_of(Member):], Char>::value;
         }
 
-        // M3/M7 span routing per caller: the parse path uses the
+        // Span routing per caller: the parse path uses the
         // instantiated width (a wrong-width or fixed-extent span falls
         // to the named arm and trips the span-shape assert in
         // `make_spec`); help renders width-agnostically (`Char=char`
@@ -699,7 +699,7 @@ namespace reopts {
         consteval BasicParamSpec<Char> make_spec_for(std::false_type /*is_span*/) {
             using MemberType       = typename[:type_of(Member):];
             constexpr bool counter = is_counter(Member);
-            // M7: help renders from the same fields but never calls the
+            // Help renders from the same fields but never calls the
             // setter, so it must not instantiate `select_setter` (naming
             // e.g. `assign_named<sys_days>` would pull in `parse_value`
             // and its static_assert without <reopts/chrono.hpp>).
@@ -830,14 +830,14 @@ namespace reopts {
             constexpr bool explicit_value = has_explicit_value(Member);
             constexpr bool negatable = is_negatable(Member);
             constexpr bool chrono_member = is_chrono_v<MemberType>;
-            // Schema validation first (session 03): identifier, spellings,
+            // Schema validation first: identifier, spellings,
             // annotation payloads — so a broken schema reports the schema
             // defect, not a downstream routing assert. Messages are P2741
             // consteval-built strings naming the offender.
             static_assert(
                 std::meta::has_identifier(Member), anonymous_member_msg<Struct>()
             );
-            // L3 schema scope: only accessible direct non-static data
+            // Schema scope: only accessible direct non-static data
             // members form the schema (base-class and static members are
             // ignored, likewise). A hidden member would otherwise vanish
             // silently — fail the build naming the struct instead. In
@@ -845,7 +845,7 @@ namespace reopts {
             static_assert(
                 !struct_has_inaccessible_members<Struct>(), inaccessible_member_msg<Struct>()
             );
-            // M6 ASCII-only: CLI names derive from identifiers, but
+            // ASCII-only CLI names: names derive from identifiers, but
             // identifiers may carry non-ASCII bytes — reject at the schema,
             // keeping the runtime widening compares valid.
             static_assert(
@@ -858,7 +858,7 @@ namespace reopts {
                     std::string(negated_cli_name_of<Style, Member>()) +
                     std::string("'; rename the member (CLI matching is ASCII-only)")
             );
-            // M1 empty spellings are unrepresentable: a non-positional
+            // Empty spellings are unrepresentable: a non-positional
             // member with an empty cli-case name (e.g. `_`) is a build
             // error, not a silent positional. `BasicParamSpec::is_positional()`
             // (empty name) is then reachable only through the explicit
@@ -868,11 +868,11 @@ namespace reopts {
                     !cli_name_of<Style, Member>().empty(),
                 empty_name_msg<Member>()
             );
-            // M1/M6/L1 per Alternate spelling (member aliases).
+            // Validate each Alternate spelling (member aliases).
             static_assert(
                 member_alt_spellings_valid<Style, Member>(), bad_member_alt_msg<Style, Member>()
             );
-            // L1 annotation payloads: at most one, no embedded NUL.
+            // Annotation payloads: at most one, no embedded NUL.
             static_assert(
                 format_annotations_valid<Member>(), format_msg<Member>()
             );
@@ -921,7 +921,7 @@ namespace reopts {
                 !has_short_names(Member) || short_chars_valid<Member>(),
                 "Short option chars must be ASCII letters (digits never match standalone; use a long option)"
             );
-            // M3 span shape: a span-typed member must be a usable
+            // Span shape: a span-typed member must be a usable
             // trailing span for this caller (parse width, or either
             // width for help) — a fixed extent or wrong width fails
             // here, naming the member, instead of the `operator=` wall
@@ -957,7 +957,7 @@ namespace reopts {
         // Whether `Struct` captures the `--` remainder into a span member
         // for the width being parsed. Gates all span handling (including
         // the extra argv pre-scan), so structs without one pay nothing.
-        // Width-specific (M3): a wrong-width or fixed-extent span is not
+        // Width-specific: a wrong-width or fixed-extent span is not
         // a trailing span here — it falls to the named arm and trips
         // the span-shape assert in `make_spec` instead of the
         // `operator=` wall at the assignment below.
@@ -1082,8 +1082,8 @@ namespace reopts {
         }
 
         // Any positional a fill could consume (span excluded: it captures
-        // the `--` remainder, never the positional fill). Used to forbid
-        // top-level positionals alongside a subcommand variant.
+        // the `--` remainder, never the positional fill). Gates top-level
+        // positionals alongside a subcommand variant.
         template <typename Char, std::size_t N>
         consteval bool has_fillable_positional(
             std::array<BasicParamSpec<Char>, N> const& specs
@@ -1194,7 +1194,7 @@ namespace reopts {
         // (null when the struct declares no variant member), and the
         // Style's name comparator (a function pointer, chosen constevally
         // per parse); per-member stores still run through each spec's own
-        // `func`, instantiated per member as before. Match scans are raw
+        // `func`, instantiated per member. Match scans are raw
         // index loops, so the loop instantiates no ranges machinery either.
         template <typename Char, typename Lex>
         std::optional<BasicParseError<Char>> parse_loop(
@@ -1224,7 +1224,7 @@ namespace reopts {
             // per token. Shorts match exactly (single-char namespace);
             // names, aliases, and negated spellings use the Style hook.
             auto match_named = [&](std::basic_string_view<Char> name) -> std::size_t {
-                // M1 defense in depth: empty spellings are unrepresentable
+                // Defense in depth: empty spellings are unrepresentable
                 // (compile-time rejected), so an empty token name never
                 // matches and empty spec spellings are skipped outright.
                 if (name.empty()) {
@@ -1584,7 +1584,7 @@ namespace reopts {
         Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
     ) {
         static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
-        // L4 requirements: the schema struct is value-initialized below
+        // Schema requirements: the struct is value-initialized below
         // (`Struct result{}`), and every parsed member is assigned
         // through a splice — so the struct must be
         // default-constructible. Name it instead of leaking the
@@ -1596,15 +1596,14 @@ namespace reopts {
             std::is_default_constructible_v<Struct>,
             detail::not_default_constructible_msg<Struct>()
         );
-        // L1 struct blurb: at most one Help, no embedded NUL (member
+        // Struct blurb: at most one Help, no embedded NUL (member
         // payloads are checked in make_spec above).
         static_assert(
             detail::help_annotations_valid<^^Struct>(), detail::help_msg<^^Struct>()
         );
-        // Negation synthesizes spellings (`no-<name>`), so collisions that
-        // used to be merely unlikely (e.g. `no_cache` vs. negatable
-        // `cache`) are now reachable: fail the build instead of routing
-        // by match order.
+        // Negation synthesizes spellings (`no-<name>`), so collisions
+        // (e.g. `no_cache` vs. negatable `cache`) are reachable: fail the
+        // build instead of routing by match order.
             static_assert(
                 !detail::has_duplicate_spellings<Style>(specs),
             "Duplicate CLI spelling across params: names, shorts, aliases, and "
@@ -1749,13 +1748,13 @@ namespace reopts {
             std::span<Char const* const> rest,
             BasicLexerConfig<Char> cfg
         ) {
-            // H7: bare top-level variants get the same name-validity check
+            // Bare top-level variants get the same name-validity check
             // as member subcommand slots — an unroutable alternative is a
             // build error, not a silent first-match.
             static_assert(
                 detail::variant_names_valid<Style, V>(), detail::variant_names_msg<Style, V>()
             );
-            // M1: an empty token (explicit `""` argv element) never matches
+            // An empty token (explicit `""` argv element) never matches
             // a spelling — it is InvalidSubcommand, not a dispatch.
             if (tok.empty()) {
                 return std::expected<V, BasicParseError<Char>>(

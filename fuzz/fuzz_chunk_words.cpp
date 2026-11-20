@@ -1,4 +1,4 @@
-// PR fuzz harness: ChunkWordsView (char + wchar_t).
+// Fuzz harness: ChunkWordsView (char + wchar_t).
 // Invariants: termination, non-empty words, source aliasing, multipass
 // equality, narrow/wide agreement on ASCII.
 #include <cassert>

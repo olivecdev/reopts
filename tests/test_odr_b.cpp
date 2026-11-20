@@ -1,4 +1,4 @@
-// TU 2 of the L6 two-TU ODR proof: parses the same shared schema,
+// TU 2 of the two-TU ODR proof: parses the same shared schema,
 // then drives both TUs and requires identical results.
 #include "odr_args.hpp"
 

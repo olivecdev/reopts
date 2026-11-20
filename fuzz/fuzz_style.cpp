@@ -1,4 +1,4 @@
-// PR fuzz harness: CliStyle surface (GNU + PowerShell), no reflection.
+// Fuzz harness: CliStyle surface (GNU + PowerShell), no reflection.
 // style.hpp is reflection-free, so this builds under Clang like the
 // lexer tiers. Invariants: crash-freedom, exact=>fold implication, fold
 // reflexivity, narrow/wide naming agreement, naming determinism +

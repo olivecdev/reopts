@@ -1,4 +1,4 @@
-// Shared schema for the L6 two-TU ODR proof: the same struct is parsed
+// Shared schema for the two-TU ODR proof: the same struct is parsed
 // in test_odr_a.cpp and test_odr_b.cpp, linked into one executable.
 // The members deliberately exercise the cross-TU-sensitive machinery:
 // a chrono member (the `is_chrono_v` specializations), a vector (the

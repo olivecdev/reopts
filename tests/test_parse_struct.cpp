@@ -219,7 +219,7 @@ namespace {
         std::wstring          input;
     };
 
-    // M2: custom allocators route, repeat, and require exactly like
+    // Custom allocators route, repeat, and require exactly like
     // default-alloc vectors (chrono pmr vectors take the vector-chrono
     // arms). Optional-inside-vector is the supported nesting.
     struct PmrArgs {
@@ -294,9 +294,8 @@ namespace {
         std::wstring input;
     };
 
-    // A custom parser returning `NoArguments` must surface
-    // as an error, not as a silent success (the old `ParseErrc{}` sentinel
-    // compared equal to `NoArguments`).
+    // A custom parser returning `NoArguments` must surface as an error,
+    // not as a silent success.
     struct BadSentinel {
         std::string text;
     };
@@ -497,7 +496,7 @@ int main() {
     };
 
     "wide_non_ascii_values_rejected"_test = [] {
-        // M6: narrow_copy rejects non-ASCII code units (and negatives on
+        // narrow_copy rejects non-ASCII code units (and negatives on
         // signed-wchar_t platforms) instead of truncating them.
         auto bad = reopts::parse_value<int, wchar_t>(L"\u00e9");
         expect(!bad.has_value());

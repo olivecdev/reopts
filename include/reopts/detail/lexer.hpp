@@ -307,9 +307,9 @@ namespace reopts::detail {
 
     /// Lexer over an argv array (`main`/`wmain` style). Zero-copy views into
     /// argv; exactly one token per element, no cross-element consumption.
-    /// Requires `long_prefix != short_prefix` as single chars (as in the old
-    /// static_assert); violated configs make long win, which is almost never
-    /// what you want — don't do it.
+    /// Requires `long_prefix != short_prefix` as single chars. Violated
+    /// configs make long win, which is almost never what you want — don't
+    /// do it.
     template <typename Char>
     class BasicLexer {
       public:

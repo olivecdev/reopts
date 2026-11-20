@@ -168,7 +168,7 @@ namespace detail {
     // width-agnostic.
     template <typename Struct, typename Style>
     consteval auto describe_help() {
-        // L1 struct blurb (member payloads are checked in make_spec
+        // Struct blurb (member payloads are checked in make_spec
         // below): at most one Help annotation, no embedded NUL.
         static_assert(
             help_annotations_valid<^^Struct>(), help_msg<^^Struct>()

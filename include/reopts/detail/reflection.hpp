@@ -27,7 +27,7 @@ struct is_optional : std::false_type {};
 template <typename T>
 struct is_optional<std::optional<T>> : std::true_type {};
 
-// M6 primitive: CLI spellings are ASCII by construction. Every member
+// Primitive: CLI spellings are ASCII by construction. Every member
 // CLI name, negated name, and `Alternate` alias is checked against
 // this in `make_spec` (and the subcommand check), so the runtime
 // widening compares stay valid with no transcoding tables.
@@ -41,7 +41,7 @@ consteval bool is_ascii(std::string_view s) {
     return true;
 }
 
-// H4: `identifier_of` throws `std::meta::exception` for members
+// Anonymous members: `identifier_of` throws `std::meta::exception` for members
 // without identifiers (anonymous unions, unnamed bitfields). Fail
 // with a library-pointing message instead of the meta throw. A
 // template (not a function parameter): only template parameters are
@@ -113,7 +113,7 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         }
     }
 
-    // L1: fixed-array annotation payloads (`Alternate::name`,
+    // Fixed-array annotation payloads (`Alternate::name`,
     // `Format::fmt`, `Help::text`) are NUL-padded, so a non-NUL byte
     // after the first NUL means the stored string was silently
     // truncated. Terminal-safety note: these payloads render verbatim
@@ -133,8 +133,8 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         return true;
     }
 
-    // One `Alternate` spelling validated as a CLI spelling: M1
-    // non-empty, M6 ASCII, L1 no style separator/control characters.
+    // One `Alternate` spelling validated as a CLI spelling: non-empty,
+    // ASCII, no style separator/control characters.
     // Subcommand aliases additionally must not start with `-`:
     // subcommand dispatch matches positional tokens, which never carry
     // a dash prefix, so such an alias would be silently unreachable.
@@ -163,7 +163,7 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
     }
 
     // Every `[[=Alternate]]` on a member, validated as a member
-    // spelling (M1/M6/L1). Enforced in `make_spec`.
+    // spelling. Enforced in `make_spec`.
     template <typename Style, std::meta::info Member>
     consteval bool member_alt_spellings_valid() {
         static constexpr auto found = std::define_static_array(
@@ -178,7 +178,7 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
         return ok;
     }
 
-    // L1: at most one annotation (first-wins was silent), no embedded
+    // At most one annotation (first-wins was silent), no embedded
     // NUL. One function serves members and structs (`^^Struct`): both
     // are annotation targets. Enforced in `make_spec` (members),
     // `parse_struct_impl` (struct blurb), and `describe_help`.
@@ -236,7 +236,7 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
                            "supported in a reopts schema");
     }
 
-    // L3 schema scope: only accessible direct non-static data members
+    // Schema scope: only accessible direct non-static data members
     // form the schema. True when the struct hides members from the
     // caller's access context (private/protected) that would otherwise
     // be silently ignored — same context query as the member
@@ -256,7 +256,7 @@ consteval std::array<std::string_view, sizeof...(Is)> alt_array_impl(
                            "make every parsed member public");
     }
 
-    // L4 requirements: the schema struct is value-initialized by the
+    // Schema requirements: the schema struct is value-initialized by the
     // parse, so it (and, for subcommands, each variant alternative)
     // must be default-constructible.
     template <typename Struct>
@@ -428,7 +428,7 @@ consteval bool subcommand_pair_unique() {
 }
 
     // Primary names plus type-level `[[=Alternate{"..."}]]` aliases must
-    // be valid (M1 non-empty, M6 ASCII, L1 alias rules) and unique
+    // be valid (non-empty, ASCII, alias rules) and unique
     // across alternatives: dispatch matches with the Style's
     // comparator, so a collision would be silently unroutable. Nested
     // `template for` keeps every compared info a constant expression (a
@@ -452,7 +452,7 @@ consteval bool subcommand_pair_unique() {
         return ok;
     }
 
-    // Variant-level check over alternatives (H7): per-alternative
+    // Variant-level check over alternatives: per-alternative
     // spelling validity plus pairwise uniqueness. Asserted for bare
     // top-level variants in both `parse_variant_alt` overloads and, via
     // the slot wrapper below, for member subcommand slots.
@@ -480,7 +480,7 @@ consteval bool subcommand_pair_unique() {
     }
 
     // First colliding spelling between two alternatives (empty when the
-    // pair is unique). Feeds the H7 message below.
+    // pair is unique). Feeds the variant message below.
     template <typename Style, std::meta::info A, std::meta::info B>
     consteval std::string first_spelling_collision() {
         auto eq = [](std::string_view x, std::string_view y) {
@@ -507,7 +507,7 @@ consteval bool subcommand_pair_unique() {
         return {};
     }
 
-    // H7 message: first invalid alternative, else first colliding pair
+    // Variant message: first invalid alternative, else first colliding pair
     // (naming the spelling and both alternatives).
     template <typename Style, typename V>
     consteval std::string variant_names_msg() {

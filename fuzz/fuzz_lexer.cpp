@@ -1,4 +1,4 @@
-// PR fuzz harness: BasicLexer over argv spans (char + wchar_t).
+// Fuzz harness: BasicLexer over argv spans (char + wchar_t).
 // Invariants: crash-freedom, token<=argv count, source aliasing,
 // has_value => separator present, deterministic re-lex, narrow/wide Kind parity.
 #include <cstdint>
@@ -86,7 +86,7 @@ void check_span_lexer(
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(unsigned char const* data, unsigned long size) {
-    // Shape bytes into argv: split on NUL, cap 64 args / 512B each (PR bounds).
+    // Shape bytes into argv: split on NUL, cap 64 args / 512B each (smoke bounds).
     std::vector<std::string> storage;
     std::string              cur;
     for (unsigned long i = 0; i < size && storage.size() < 64; ++i) {
