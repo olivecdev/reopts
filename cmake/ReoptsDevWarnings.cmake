@@ -23,6 +23,7 @@ if(NOT TARGET reopts_dev_warnings)
             -Weffc++
             -Wcast-align
             -Wformat=2
+            -Wpedantic
         )
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             target_compile_options(reopts_dev_warnings INTERFACE

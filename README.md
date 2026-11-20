@@ -1,7 +1,7 @@
                                                               ░██               
                                                               ░██               
                  ░██░████  ░███████   ░███████  ░████████  ░████████  ░███████  
-░██████ ░██████ ░███     ░██    ░██ ░██    ░██ ░██    ░██    ░██    ░██        
+ ░██████ ░██████ ░███     ░██    ░██ ░██    ░██ ░██    ░██    ░██    ░██        
                  ░██      ░█████████ ░██    ░██ ░██    ░██    ░██     ░███████  
                  ░██      ░██        ░██    ░██ ░███   ░██    ░██           ░██ 
                  ░██       ░███████   ░███████  ░██░█████      ░████  ░███████  
@@ -88,6 +88,7 @@ seam for localization that never couples the library to gettext.
 (~0.16s marginal per parsed struct); chrono support lives in its own header so TUs that
 don't need it don't pay ~0.7s for `<chrono>` + `<spanstream>`. Best used as an
 implementation detail of a CLI-specific translation unit.
+- **Portable**: The only portability constraint is the support for C++26 static reflection.
 
 ## Type conventions
 

@@ -12,17 +12,12 @@
 #include "reopts/parser.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <limits>
 #include <locale>
 #include <optional>
 #include <spanstream>
 #include <vector>
-
-// constraints: GCC and Clang provide `__int128` only on 64-bit targets, MSVC has none.
-// Remove when a portable 128-bit integer replaces the extension.
-#ifndef __SIZEOF_INT128__
-#error "reopts/chrono.hpp needs unsigned __int128 (64-bit GCC or Clang)"
-#endif
 
 namespace reopts {
     namespace detail {
@@ -124,6 +119,157 @@ namespace reopts {
             return {0, 0};
         }
 
+        struct u128 {
+            std::uint64_t hi = 0;
+            std::uint64_t lo = 0;
+            constexpr bool operator==(u128 const&) const = default;
+            constexpr auto operator<=>(u128 const&) const = default;
+        };
+
+        constexpr u128 u128_add(u128 a, u128 b) {
+            u128 r{};
+            r.lo = a.lo + b.lo;
+            r.hi = a.hi + b.hi + (r.lo < a.lo ? std::uint64_t{1} : std::uint64_t{0});
+            return r;
+        }
+
+        constexpr u128 u128_sub_ge(u128 a, u128 b) {
+            u128 r{};
+            r.lo = a.lo - b.lo;
+            r.hi = a.hi - b.hi - (a.lo < b.lo ? std::uint64_t{1} : std::uint64_t{0});
+            return r;
+        }
+
+        constexpr u128 u128_shl1(u128 v) {
+            return u128{(v.hi << 1u) | (v.lo >> 63u), v.lo << 1u};
+        }
+
+        constexpr u128 u128_shr1(u128 v) {
+            return u128{v.hi >> 1u, (v.lo >> 1u) | ((v.hi & std::uint64_t{1}) << 63u)};
+        }
+
+        constexpr unsigned u128_clz64(std::uint64_t x) {
+            unsigned n = 0u;
+            if (x <= 0x00000000FFFFFFFFULL) {
+                n += 32u;
+                x <<= 32u;
+            }
+            if (x <= 0x0000FFFFFFFFFFFFULL) {
+                n += 16u;
+                x <<= 16u;
+            }
+            if (x <= 0x00FFFFFFFFFFFFFFULL) {
+                n += 8u;
+                x <<= 8u;
+            }
+            if (x <= 0x0FFFFFFFFFFFFFFFULL) {
+                n += 4u;
+                x <<= 4u;
+            }
+            if (x <= 0x3FFFFFFFFFFFFFFFULL) {
+                n += 2u;
+                x <<= 2u;
+            }
+            if (x <= 0x7FFFFFFFFFFFFFFFULL) {
+                n += 1u;
+            }
+            return n;
+        }
+
+        constexpr unsigned u128_bitlen(u128 v) {
+            if (v.hi != std::uint64_t{0}) {
+                return 128u - u128_clz64(v.hi);
+            }
+            if (v.lo != std::uint64_t{0}) {
+                return 64u - u128_clz64(v.lo);
+            }
+            return 0u;
+        }
+
+        constexpr u128 u128_div_q(u128 n, u128 d) {
+            if (d > n) {
+                return u128{};
+            }
+            if (d.hi == std::uint64_t{0} && d.lo == std::uint64_t{1}) {
+                return n;
+            }
+            unsigned shift = u128_bitlen(n) - u128_bitlen(d);
+            u128     aligned = d;
+            for (unsigned i = 0u; i < shift; ++i) {
+                aligned = u128_shl1(aligned);
+            }
+            u128 q{};
+            u128 rem = n;
+            for (unsigned i = 0u;; ++i) {
+                q = u128_add(q, q);
+                if (rem >= aligned) {
+                    rem = u128_sub_ge(rem, aligned);
+                    q.lo |= std::uint64_t{1};
+                }
+                if (i == shift) {
+                    break;
+                }
+                aligned = u128_shr1(aligned);
+            }
+            return q;
+        }
+
+        constexpr u128 u128_widen_mul(std::uint64_t x, std::uint64_t y) {
+            std::uint64_t x0 = x & 0xFFFFFFFFULL;
+            std::uint64_t x1 = x >> 32u;
+            std::uint64_t y0 = y & 0xFFFFFFFFULL;
+            std::uint64_t y1 = y >> 32u;
+            std::uint64_t w0 = x0 * y0;
+            std::uint64_t t  = x1 * y0 + (w0 >> 32u);
+            std::uint64_t w1 = (t & 0xFFFFFFFFULL) + x0 * y1;
+            return u128{x1 * y1 + (t >> 32u) + (w1 >> 32u),
+                        (w0 & 0xFFFFFFFFULL) | ((w1 & 0xFFFFFFFFULL) << 32u)};
+        }
+
+        constexpr u128 u128_mul_u64(u128 a, std::uint64_t m) {
+            u128 p0 = u128_widen_mul(a.lo, m);
+            u128 p1 = u128_widen_mul(a.hi, m);
+            return u128_add(p0, u128{p1.lo, std::uint64_t{0}});
+        }
+
+        constexpr u128 u128_from_u64(std::uint64_t v) {
+            return u128{std::uint64_t{0}, v};
+        }
+
+        constexpr long double u128_to_ld(u128 v) {
+            return static_cast<long double>(v.hi) * 0x1p64L +
+                   static_cast<long double>(v.lo);
+        }
+
+        template <typename R>
+        constexpr u128 u128_from_rep_max() {
+            if constexpr (sizeof(R) <= 8) {
+                return u128_from_u64(static_cast<std::uint64_t>(std::numeric_limits<R>::max()));
+            } else {
+                R base = static_cast<R>(~std::uint64_t{0});
+                base += R{1};
+                R               m       = std::numeric_limits<R>::max();
+                std::uint64_t limbs[2] = {};
+                for (unsigned i = 0u; i < 2u && m != R{0}; ++i) {
+                    limbs[i] = static_cast<std::uint64_t>(m % base);
+                    m /= base;
+                }
+                return u128{limbs[1], limbs[0]};
+            }
+        }
+
+        template <typename R>
+        constexpr R u128_to_rep(u128 v) {
+            if constexpr (sizeof(R) <= 8) {
+                return static_cast<R>(v.lo);
+            } else {
+                R r = static_cast<R>(v.hi);
+                r *= static_cast<R>(~std::uint64_t{0}) + R{1};
+                r += static_cast<R>(v.lo);
+                return r;
+            }
+        }
+
         // Suffix-syntax number as an exact integer rational:
         // `[+-]?digits[.digits][unit]`. Strict (like `from_chars` + full
         // consumption): at least one integer digit, a `.` needs following
@@ -135,12 +281,12 @@ namespace reopts {
         // `int_part * 10^k + frac` with `int_part <= ULL_MAX` and `k <=
         // 19`, so `<= ~1.9e38 < 2^128` — it cannot overflow.
         struct suffix_number {
-            unsigned __int128 num; // magnitude numerator
-            unsigned __int128 den; // magnitude denominator (10^k, k <= 19)
-            bool              neg;
-            long long         unit_num;
-            long long         unit_den;
-            bool              bare;
+            u128      num; // magnitude numerator
+            u128      den; // magnitude denominator (10^k, k <= 19)
+            bool      neg;
+            long long unit_num;
+            long long unit_den;
+            bool      bare;
         };
 
         // Checked widening multiply for the tick computation: an
@@ -150,12 +296,24 @@ namespace reopts {
         // digits combined with extreme unit/period ratios — unreachable
         // from sane CLI input.
         constexpr bool
-        mul_u128_checked(unsigned __int128 a, unsigned __int128 b, unsigned __int128& out) {
-            constexpr auto max = ~static_cast<unsigned __int128>(0);
-            if (a != 0 && b > max / a) {
+        mul_u128_checked(u128 a, u128 b, u128& out) {
+            u128 p0 = u128_widen_mul(a.lo, b.lo);
+            u128 p1 = u128_widen_mul(a.lo, b.hi);
+            u128 p2 = u128_widen_mul(a.hi, b.lo);
+            u128 p3 = u128_widen_mul(a.hi, b.hi);
+            if ((p1.hi | p2.hi | p3.hi | p3.lo) != std::uint64_t{0}) {
                 return false;
             }
-            out = a * b;
+            u128 s1  = u128{p1.lo, std::uint64_t{0}};
+            u128 mid = u128_add(s1, u128{p2.lo, std::uint64_t{0}});
+            if (mid < s1) {
+                return false;
+            }
+            u128 r = u128_add(p0, mid);
+            if (r < p0) {
+                return false;
+            }
+            out = r;
             return true;
         }
 
@@ -211,13 +369,13 @@ namespace reopts {
             // Magnitude as int_part * 10^kept + frac over 10^kept. Cannot
             // overflow: int_part <= ULL_MAX and kept <= 19 give a numerator
             // <= ~1.9e38 < 2^128.
-            unsigned __int128 num = static_cast<unsigned __int128>(int_part);
-            unsigned __int128 den = 1;
+            u128 num = u128_from_u64(int_part);
+            u128 den = u128_from_u64(std::uint64_t{1});
             for (unsigned j = 0; j < kept; ++j) {
-                num *= 10;
-                den *= 10;
+                num = u128_mul_u64(num, 10u);
+                den = u128_mul_u64(den, 10u);
             }
-            num += frac;
+            num = u128_add(num, u128_from_u64(frac));
             if (str.substr(unit_begin).empty()) {
                 return suffix_number{num, den, neg, 1, 1, true};
             }
@@ -231,13 +389,13 @@ namespace reopts {
         // Magnitude + sign fold for a (possibly negative) scaling factor:
         // an exotic negative period flips the overall sign, like a
         // leading `-` (two's complement magnitude — no UB for INTMAX_MIN).
-        constexpr unsigned __int128 fold_factor(long long v, bool& neg) {
-            unsigned __int128 u = static_cast<unsigned __int128>(v);
+        constexpr u128 fold_factor(long long v, bool& neg) {
+            std::uint64_t u = static_cast<std::uint64_t>(v);
             if (v < 0) {
                 neg = !neg;
-                u   = ~u + 1;
+                u   = ~u + 1ULL;
             }
-            return u;
+            return u128_from_u64(u);
         }
 
         // Suffix syntax into the target duration as an exact integer
@@ -257,13 +415,13 @@ namespace reopts {
             }
             // Period/unit factors are non-negative in practice; an exotic
             // negative period flips the overall sign via `fold_factor`.
-            bool              neg        = parsed->neg;
-            unsigned __int128 unit_num   = fold_factor(parsed->unit_num, neg);
-            unsigned __int128 unit_den   = fold_factor(parsed->unit_den, neg);
-            unsigned __int128 period_num = fold_factor(T::period::num, neg);
-            unsigned __int128 period_den = fold_factor(T::period::den, neg);
-            unsigned __int128 ticks_num  = parsed->num;
-            unsigned __int128 ticks_den  = parsed->den;
+            bool   neg        = parsed->neg;
+            u128   unit_num   = fold_factor(parsed->unit_num, neg);
+            u128   unit_den   = fold_factor(parsed->unit_den, neg);
+            u128   period_num = fold_factor(T::period::num, neg);
+            u128   period_den = fold_factor(T::period::den, neg);
+            u128   ticks_num  = parsed->num;
+            u128   ticks_den  = parsed->den;
             if (!parsed->bare) {
                 if (!mul_u128_checked(ticks_num, unit_num, ticks_num) ||
                     !mul_u128_checked(ticks_num, period_den, ticks_num) ||
@@ -274,7 +432,7 @@ namespace reopts {
             }
             if constexpr (std::is_floating_point_v<Rep>) {
                 long double count =
-                    static_cast<long double>(ticks_num) / static_cast<long double>(ticks_den);
+                    u128_to_ld(ticks_num) / u128_to_ld(ticks_den);
                 if (neg) {
                     count = -count;
                 }
@@ -289,31 +447,32 @@ namespace reopts {
                     std::chrono::duration<long double, typename T::period>(count)
                 );
             } else {
-                if (neg && ticks_num != 0 && std::numeric_limits<Rep>::lowest() == 0) {
+                if (neg && ticks_num != u128{} && std::numeric_limits<Rep>::lowest() == 0) {
                     return std::unexpected(ParseErrc::InvalidFormat);
                 }
-                unsigned __int128 q = ticks_num / ticks_den;
-                if (q == 0) {
+                static_assert(sizeof(Rep) <= 16, "reopts: duration Rep wider than 128 bits is not supported");
+                u128 q = u128_div_q(ticks_num, ticks_den);
+                if (q == u128{}) {
                     return T{Rep{0}};
                 }
-                constexpr auto rep_max =
-                    static_cast<unsigned __int128>(std::numeric_limits<Rep>::max());
+                constexpr u128 rep_max = u128_from_rep_max<Rep>();
                 if (neg) {
                     if (std::numeric_limits<Rep>::lowest() == 0) {
                         return std::unexpected(ParseErrc::InvalidFormat);
                     }
                     // Two's-complement bound (max + 1); fits: a signed Rep
                     // has max <= 2^127 - 1.
-                    if (q > rep_max + 1) {
+                    u128 bound = u128_add(rep_max, u128_from_u64(std::uint64_t{1}));
+                    if (q > bound) {
                         return std::unexpected(ParseErrc::InvalidFormat);
                     }
-                    __int128 sq = -static_cast<__int128>(q);
-                    return T{static_cast<Rep>(sq)};
+                    return T{std::numeric_limits<Rep>::lowest() +
+                             u128_to_rep<Rep>(u128_sub_ge(bound, q))};
                 }
                 if (q > rep_max) {
                     return std::unexpected(ParseErrc::InvalidFormat);
                 }
-                return T{static_cast<Rep>(q)};
+                return T{u128_to_rep<Rep>(q)};
             }
         }
 

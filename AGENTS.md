@@ -13,6 +13,7 @@ users to deserialize command line arguments into a user-defined struct.
 - Safe and robust, with compile-time validation to prevent common mistakes and ambiguities.
 - Clear and honest about its limitations by design.
 - Simple design, no hidden magic, no hidden control flows. The only magic allowed is the C++ static reflection.
+- Portable: the only portability constraint is the support for C++26 static reflection.
 - Clean and simple CMake project model for easy consumption.
 
 ## Coding style
