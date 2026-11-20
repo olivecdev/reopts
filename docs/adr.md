@@ -386,3 +386,26 @@ developer guides link back here for the reasoning behind the machinery.
 
 Related documents: [parser engine](parser.md), [lexer](lexer.md),
 [fuzzing](fuzzing.md), [packaging](packaging.md).
+
+## Comment cleanup completion
+
+Status: accepted 2026-11-20.
+
+Context: Phases 1–9 of the comment cleanup and contract migration are done.
+The tree builds warning-free, the full suite passes under sanitizers, and
+the new comment policy is machine-checked.
+
+Decision:
+
+- The policy in `AGENTS.md` ("Comments") is normative; `tools/check-comments.sh`
+  enforces it and runs as a CI job.
+- `tests/` and `fuzz/` carry no `//` comments; fuzz invariants live in
+  `docs/fuzzing.md`.
+- Six `// constraints:` sites remain, each naming the toolchain and a
+  `Remove when ...` condition.
+
+Consequences:
+
+- New comments must pass the check; narration belongs in names, not comments.
+- No deferred limitations: the final sweep found no TODO/FIXME markers,
+  no history narratives, and no live references to the deleted API page.

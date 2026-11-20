@@ -1,0 +1,611 @@
+## Allowed comment prose for reopts (tools/check-comments.sh).
+##
+## Every `//` note and `#` sentence not covered by a marked kind
+## (`///`, `// constraints:`, SPDX, directives, art/blank, `/*tag*/`)
+## must appear here verbatim (leading indent stripped). Reviewed in
+## phases 1-9; append new lines to allow more, keep LC_ALL=C sorted.
+// (ADR-006).
+# -freflection for the engine; sanitizers always on, coverage comes
+# ARCH_INDEPENDENT avoids multiarch mismatch).
+# CPS package export; see docs/packaging.md for the dual-export rationale.
+# Compile-fail tests: each neg/ TU must not compile (single try_compile mechanism).
+# Full rationale lives in docs/packaging.md; the configure-time FATAL_ERROR
+# Fuzzer tiers, invariants, and usage live in docs/fuzzing.md.
+# P2996 reflection for consumers: the headers need `-freflection` to parse.
+# Per-target -freflection: reflection TUs opt in, lexer TUs stay free.
+# Private warning set for our own targets (tests, fuzz harnesses).
+# Tests need reflection; fail here in one sentence instead of pages of errors.
+# Two-TU ODR proof: the flag must arrive via reopts::reopts.
+# Version file for `find_package(reopts <version> CONFIG)` (header-only:
+# below stays as backstop for direct configures on reflection-less toolchains.
+# from the compiler wrapper (afl-g++-fast) when used.
+// (`-aIx` → `a`, `I="x"`). `=` binds to exactly one
+// (`-n=5` is fine; `-an=5` is not).
+// (`ShowStatus` → `show-status`). Immortal narrow storage, same
+// (appends) shapes. Durations take no Format; other chrono types use
+// (compile-time rejected), so an empty token name never
+// (config, concepts, `GNUStyle`) with `parse_value` and errors, and help
+// (consistent with toward-zero truncation). The magnitude is
+// (dispatch breaks the token loop): match the token against the
+// (e.g. `no_cache` vs. negatable `cache`) are reachable: fail the
+// (explicit `Format` wins, per-type default otherwise). The wide
+// (mirrors `spec_spellings_overlap`); comparison uses the Style's
+// (naming the spelling and both alternatives).
+// (prog stripping + shape dispatch), annotations (user vocabulary), styles
+// (still quoted): the recursive parse dequotes it again.
+// (the prefix is ASCII by construction); wide tokens match via
+// (unsigned reps reject negatives via `lowest() == 0`; a zero
+// (yields empty, which `require_args=false` accepts).
+// --- Windows/raw-cmdline support (zero-alloc) ---------------------------
+// -Wtype-limits risk on unsigned platforms, and rejects
+// 1-char ones (`-v` needs Short).
+// 19`, so `<= ~1.9e38 < 2^128` — it cannot overflow.
+// 2^31+ repetitions), but unit-testable at the setter level.
+// <= ~1.9e38 < 2^128.
+// <spanstream> out of the default include path (ADR-006).
+// A non-positional member with an empty cli-case name is a build
+// A repeating positional consumes every positional from its
+// A repeating positional consumes every positional from its order
+// A span-typed member must be a usable trailing span for this
+// ASCII widening. The concatenated string is only ever a temporary
+// ASCII-only spellings keep runtime widening valid (ADR-002).
+// AVX2 setup + vzeroupper penalties dominate on tiny strings (profiled
+// Alternate long spellings (`--verbose`), each borrowing immortal
+// Alternates are long spellings: they need a long prefix.
+// Alternative infos for the struct's slot (for dispatch matching).
+// An empty token (explicit `""` argv element) never matches
+// Annotation payloads: at most one, no embedded NUL.
+// Anonymous members: `identifier_of` throws `std::meta::exception` for members
+// Any allocator: `std::pmr::vector<T>` and custom
+// Any positional a fill could consume (span excluded: it captures
+// Assign across plain, `optional` (empty clears), and `vector`
+// At most one annotation, no embedded NUL. Serves members and structs;
+// Backing array for `alt_names_of`, built by pack expansion.
+// Bare top-level variants get the same name-validity check
+// Bare-variant parse (top-level `std::variant`, no globals): the first
+// Bool with [[=ExplicitValue]]: bare presence means `true` (or
+// Borrowed in the narrow `MissingRequiredParam` error; the wide
+// Checked widening multiply for the tick computation: an
+// Chrono opt-in from <reopts/chrono.hpp>; false here keeps <chrono>
+// Chrono support: durations parse unit suffixes; date/time types use
+// Classic locale, like the narrow path above.
+// Classic locale: weekday/month names and whitespace are
+// Concatenated `[[=Short{'x'}]]` chars as one immortal string (one
+// Conservative default for a fabricated out-of-range code. Note:
+// Copy/assign rebase token views onto the new buffer: a plain
+// Decides between the "unsupported clock" diagnostic and the
+// Default `from_stream` formats per chrono type; an explicit
+// Defense in depth: empty spellings are unrepresentable
+// Defensive only: span specs never match (empty name, skipped in
+// Defined in <reopts/chrono.hpp>; declared here so `select_setter`
+// Dequote-overflow errors from the cmdline lexer carry
+// Dequoted token aliases the splitter buffer; keep the iterator
+// Dequoted token: either a subview of the cmdline (fast path)
+// Dequotes `raw` into this iterator's buffer, returning the part
+// Direct-init: the string_view converting ctor is explicit, and
+// Display label for positional members (the cli-case identifier),
+// Either kind may additionally offer `--no-<name>`.
+// Empty when the struct carries no annotation.
+// Error-only, no allocation.
+// Every `[[=Alternate]]` on a member, validated as a member
+// False for presence-only params (plain bool flags, counters):
+// First colliding spelling between two alternatives (empty when the
+// Fixed-array annotation payloads are NUL-padded; a non-NUL byte after
+// Flag bundles (`-abc`) with an optional trailing value
+// Flags, counters, and Explicit bools (presence-only
+// Format is chrono-only; durations reject it in `assign_chrono`
+// Format string carried by a `[[=Format{...}]]` annotation, as
+// Gated on `has_span_member` so structs without one pay nothing.
+// Help renders from the same fields but never calls the
+// Help text carried by a `[[=Help{...}]]` annotation, as immortal
+// Help-text rendering. `[[=Help{"..."}]]` supplies msgids; rendering
+// Leading `+` is normalized away: `is_number_str` classifies
+// Locate the `--` remainder for span capture using the same rule as
+// Magnitude + sign fold for a (possibly negative) scaling factor:
+// Magnitude as int_part * 10^kept + frac over 10^kept. Cannot
+// Match helpers, loop-invariant (capture only the specs table
+// Member predicates: one annotation probe each. The struct-level
+// Mirrors `BasicLexer::iterator::in_trailing`.
+// Mirrors `BasicLexer::iterator::remaining_args` for the
+// Narrow convenience for durations: keeps `parse_value<ms>("500ms")`
+// Negated forms never take a value: no placeholder.
+// Negation synthesizes spellings (`no-<name>`), so collisions
+// Non-taken `if constexpr` branches are discarded, never
+// One `Alternate` spelling: non-empty, ASCII, no separator/control
+// One `[[=Alternate{"..."}]]` spelling as an immortal view.
+// One `from_stream` value with the member's effective format
+// One member-shape layer; non-matching shapes unwrap to `void`.
+// One ordered pair of distinct alternatives: primary-vs-primary,
+// One rendered row: the spec fields help needs, plus the description
+// One subcommand row: primary name plus type-level aliases, joined
+// Only accessible direct non-static data members form the schema;
+// Overlong fast-path view: already stable,
+// Overlong quoted tokens never truncate: surface an error
+// P2741 user-generated static_assert messages: the message operand
+// Parse routes by the instantiated width; help accepts either width.
+// Per-struct remainder after erasure: the specs table (consteval
+// Per-struct subcommand glue, called at most once per parse
+// Period/unit factors are non-negative in practice; an exotic
+// Plain bool: presence-only flag. ExplicitValue bool:
+// Plain supported chrono (the gate above already rejected
+// Presence-only bool flag: the parser rejects inline `=value`
+// Presence-only params (counters, plain bool flags):
+// Primary names plus type-level `[[=Alternate{"..."}]]` aliases must
+// Primary subcommand name: cli-case of the alternative's type name
+// Primitive for the ASCII-only spelling rule (ADR-002).
+// Probe with a copied iterator so a miss leaves `it`
+// Public style surface: everything a user needs to define (or pick) a CLI
+// Raw (still quoted) caller slice for the current token: stable
+// Raw (still quoted) token backing `operator*`. Lets the cmdline
+// Raw cmdline errors borrow caller storage: this walker replays
+// Raw start of the upcoming token (or `n` at the end): the
+// Raw token (still quoted): the anchor `remaining()` re-lexes
+// Raw-cmdline dequoting stores borrowed-view members in iterator
+// Repeated named option (`--inc=a --inc b`): parse one element and
+// Repeating (vector) specs accumulate: never marked
+// Routing is broad; `assign_chrono` rejects unparseable payloads
+// Saturating increment: a signed `++` past max is UB, an
+// Saved before any lookahead can advance/reuse the iterator
+// Second pass: negated spelling (`--no-sync`) of a
+// Seconds per unit as an exact integer ratio. Lowercase ASCII
+// See ADR-008.
+// Setter dispatch. Separate function (not inline in `make_spec`)
+// Shared consteval query layer: member reflection reads, immortal name
+// Shared delivery for long and short named matches: negated
+// Shared subcommand match+parse (defined after the engine entries
+// Shared subcommand match+parse: Style-decided match of `tok`
+// Shared token loop: four instantiations per TU, independent of the
+// Short chars must survive the lexer round-trip as letters: a
+// Short namespace: single chars, matched one at a time.
+// Short option chars (`-abc`) packed into one immortal string;
+// Short-string primitives: config values (prefixes, separator) are
+// Shorts need a short prefix plus clustering, or they never reach
+// Single shorts reuse the long path verbatim (negation
+// Slot wrapper: the same check over the member's variant type.
+// Slot wrapper: the same message over the member's variant type.
+// Span arm selected by tag dispatch.
+// Span members model trailing CLI order, so the span must be the
+// Span members model trailing CLI order: the span must be last.
+// Span-shape message: names the span-shaped member and states the exact
+// Spelling column, one string per entry, in declaration order.
+// Staged only on the cmdline lookahead arm;
+// Starts at the current token's raw start (the view lexes one
+// Static description in declaration order. Reuses `make_spec` with
+// Strict numbers are always positional (`-42abc` is not a number).
+// Struct blurb (member payloads are checked in make_spec
+// Struct blurb: at most one Help, no embedded NUL (member
+// Struct-level blurb from `struct [[=Help{"..."}]] S {...};`.
+// Structural routing: subcommand slot first, then span, then the
+// Style comparator for the erased loop, chosen constevally per parse;
+// Sub-second inputs need an explicit Format with fraction
+// Subcommand arm; same tag-dispatch separation as the span-arm marker above.
+// Subcommand dispatch. Top-level positionals are
+// Subcommand remainder, normalized across lexer kinds: the argv
+// Subcommand slots carry the member name for missing-required
+// Subcommand slots may be optional (`std::optional<std::variant<...>>`
+// Subcommands recurse the same way parsing does: each alternative
+// Suffix syntax into the target duration as an exact integer
+// Suffix-syntax number as an exact integer rational:
+// Synthesized `--<negation_prefix><name>` spelling for
+// Synthesized negated spelling (`no-<name>`) for
+// The `--` remainder belongs to the span member,
+// The argv elements after the current token, for subcommand
+// The first value-taking short ends the cluster,
+// The member name borrows narrowly so a missing required
+// The negated form never takes a value (`--no-sync=x`
+// The overall consumption afterwards belongs to the
+// The payload is a time point `from_stream` cannot
+// The schema struct and each subcommand alternative are
+// The slot's reflection info for the post-dispatch direct
+// The span member's reflection info for the post-parse direct
+// The spec never matches a flag (all matching skips it); the
+// The struct is value-initialized and members are assigned through
+// The subcommand slot owns the trailing argv remainder (dispatch
+// The top-level invocation needs at least the program name, but
+// The unknown-token error echoes `token.value`;
+// The unlexed rest of the command line, for subcommand dispatch:
+// The user vocabulary: every annotation the library understands, in one
+// The variant owns the trailing argv remainder, so like the span it
+// The variant type behind the slot (optional already unwrapped).
+// Tokenizing engine (internal): tokens, argv/cmdline lexers, raw argv
+// Trailing-delimiter handling mirrors BasicLexer: swallow the
+// True for `[[=Explicit]]` bools: singles/longs accept values, but
+// True for span members capturing the `--` remainder. Such specs
+// True for the subcommand slot (`std::variant<...>` member). Such
+// True for the subcommand slot: a `std::variant<...>` member (or
+// True for vector specs: each occurrence appends instead of
+// True once the `--` delimiter was swallowed: subsequent tokens
+// True when private/protected members would vanish from the schema;
+// True when the current token needed dequoting but exceeded
+// True when two specs claim the same spelling through any of
+// Two's-complement bound (max + 1); fits: a signed Rep
+// Umbrella facade for the full public API: `parse()` into `Parsed<T>`
+// Unit-suffix durations (`500ms`, `2s`, `1min`, bare numbers in the
+// Unsupported-payload gate: is this payload actually parseable — a duration, or a
+// Unsupported-payload message: names the member and the supported set.
+// User extension point first: a `value_parser<T, Char>`
+// Validate each Alternate spelling (member aliases).
+// Validate the schema before routing; messages name the offender.
+// Variant message: first invalid alternative, else first colliding pair
+// Variant-level check over alternatives: per-alternative
+// Vectors: repeated named options accumulate.
+// Whether this parse width captures a `--` remainder; gates the extra
+// Wide arithmetic: ASCII-only stack transcode, then from_chars.
+// Wide chrono: ASCII-only stack transcode of both value and format.
+// Wide durations: ASCII-only stack transcode (units and
+// Wide errors cannot borrow narrow immortal names, so they
+// Wrappers recurse to the plain chrono routing; without this header
+// `+42` as a positional so it can be claimed as a value, but
+// `--count +42` parse as 42 (floats accept it either way).
+// `=value` rejection, presence-vs-value dispatch,
+// `Alternate` aliases of V's alternatives, then the remainder
+// `Char=char` and `ForHelp=true`, so no setter is instantiated.
+// `Format` annotation wins. Durations have none (they parse
+// `[+-]?digits[.digits][unit]`. Strict (like `from_chars` + full
+// `[[=Alternate{"..."}]]` spellings as immortal views over immortal
+// `[[=Negatable]]` bool. Explicit members always win because
+// `[[=Negatable]]` bools. Narrow immortal storage like `cli_name_of`
+// `[[=Negatable]]` bools; empty when N/A. Narrow immortal
+// `add|remove|...` for the usage line, immortal (same raw-append rule as
+// `cli_name_of` (reflection reads only via `extract` in
+// `cli_name_of`): reflection queries on function parameters are not
+// `detail/` headers are internal and unstable: never include them directly.
+// `extract` in template-parameter context.
+// `extract` — splicing them is rejected.
+// `false` when negated), an attached or spaced value parses as a
+// `from_stream` takes a null-terminated format and happily stops
+// `from_stream` with per-type defaults (explicit `[[=Format{...}]]`
+// `from_stream`-supported type — through any wrapper nesting?
+// `has_value` as a marker (plain lexer errors never do):
+// `int_part * 10^k + frac` with `int_part <= ULL_MAX` and `k <=
+// `is_chrono_v` opt-ins, explicitly `inline` for the two-TU ODR test.
+// `it` points at the subcommand token itself (no lexer has consumed
+// `kWinTokenMax`. `operator*` then yields the raw token; the
+// `long double` path, documented as approximate.
+// `message()` never renders an empty phrase.
+// `negated` bit.
+// `no-` spelling, so no second pass). Alternate
+// `parse_variant_alt` overload. Lets the erased loop below stay
+// `parser.hpp` when no member needs chrono, `chrono.hpp` for `Format`
+// `primary, alias, ...` as one immortal string (same pack pattern as
+// `require_args=false`: a bare subcommand token may carry zero args.
+// `short_names_of`: mutation feeding `define_static_string`).
+// `starts_with(view)`/`find(char)` lower to libc memcmp/memchr whose
+// `std::optional<bool>` (engages with the decided value).
+// `std::optional` thereof, making the subcommand optional). Pure
+// `std::vector<T>`. Chrono's `unwrap_vector`/`is_chrono_v`
+// `target_tag` instead of raw `identifier_of`, and `if constexpr`
+// `template for` keeps every compared info a constant expression (a
+// a dispatched subcommand may legitimately carry zero further
+// a spelling — it is InvalidSubcommand, not a dispatch.
+// above), the aggregate, and the subcommand hook when the struct
+// across alternatives: dispatch matches with the Style's
+// adding `default` silences `-Wswitch` exhaustiveness checking,
+// against the primary cli-case type names and type-level
+// ahead of us, unlike member dispatch): step past it so the
+// alive across `++it`, which reuses that buffer.
+// allocates on this cold path. The translator sees only human sentences, so
+// allocators route, repeat, and require exactly like
+// already match `<T, Alloc>`, so chrono pmr vectors follow.
+// alternative errors keep their own attribution.
+// an exotic negative period flips the overall sign, like a
+// anchor `remaining()` re-lexes from.
+// and <spanstream> out. Read by `select_setter` (ADR-006).
+// and its static_assert without <reopts/chrono.hpp>).
+// and the Style comparator): built once per parse, not once
+// and the next argument is never consumed. The lexer
+// and the positional display label (cli-case identifier). Narrow
+// append. Each occurrence behaves like a scalar (attached or spaced
+// are the contiguous trailing remainder. Lets the parser route
+// are used; only cross-header machinery lives here.
+// arg_count: count lazily without materializing (empty counts as 0).
+// args (`tool add` with all-defaulted `Add`): recursion passes
+// arguments.
+// argv keeps borrowing the caller token.
+// argv path skips these tokens; the raw-cmdline path
+// argv pre-scan (ADR-004).
+// around span indexing as in the validators above).
+// array is a function-local `static constexpr`: `define_static_array`
+// as member subcommand slots — an unroutable alternative is a
+// assignment. Self-enforcing: two `--` remainders cannot exist.
+// assignment. Self-enforcing: two subcommands cannot exist.
+// astronomically out of range, so bail to `InvalidFormat` (no UB,
+// bare presence carries the value, `=value` is rejected,
+// bare presence carries the value, `=value` is rejected, and the
+// be valid (non-empty, ASCII, alias rules) and unique
+// because forming `&assign_named<T>` instantiates it: defaulting the
+// because they parse suffix syntax instead.
+// before calling, so bare presence carries the value — `true` for
+// being empty, so the label must not reuse it.
+// below): at most one Help annotation, no embedded NUL.
+// bool literal.
+// borrowed as one contiguous subspan post-parse. The
+// borrows the cmdline directly.
+// buffer but exceeds `kWinTokenMax` (caller emits `Error`).
+// buffer; cmdline errors map back into this caller slice.
+// buffers that die with the parse; reject those schemas up front.
+// build error, not a silent first-match.
+// build instead of routing by match order.
+// bundles; use `-s=false` or the long form for explicit values).
+// caller (ADR-004).
+// caller counts it in the target period). At most 19 fraction
+// can name it without the include. The chrono member's format is
+// capture the `--` remainder instead of the positional fill).
+// carry an empty view; narrow borrows the spec name or
+// case passes has_val with an empty value to suppress
+// char with nothing attached it falls back to
+// characters. Subcommand aliases also cannot start with `-`, since
+// clock, `optional<vector<sys_seconds>>` reports the nesting.
+// cmdline lexer turns this into an error token and prog
+// cmdline path: the unlexed rest, re-lexed by the subcommand.
+// comparator, so a collision would be silently unroutable. Nested
+// comparison against `lowest()`/`max()`, so no float→integer
+// comparison uses the dequoted view (a quoted `"--"` is still
+// concatenate; duplicates within a member are harmless (`find`
+// constant expressions usable in a static_assert.
+// constant expressions, and annotation infos must be read via
+// constexpr. Correct for arbitrary lengths.
+// constrained than the generic 1-arg `parse_value`, so overload
+// consumes everything from the subcommand token on), so like the
+// consuming the rest of the token; as the last
+// consumption afterwards (trailing junk is an error, like `42abc`).
+// consumption): at least one integer digit, a `.` needs following
+// contract. Practically unreachable via real argv (needs
+// convenience overload: its inner call is defined before this header,
+// copies stay valid (the buffer travels with the iterator).
+// customization (config, concepts, `GNUStyle`) lives in `style.hpp`.
+// decides; this one func serves both. Works for `bool` and
+// declared type (`V` or `optional<V>`); V is the unwrapped variant.
+// declares a variant member (null otherwise — dispatch never runs
+// delimiter element itself, rest is positional. The delimiter
+// dequoting while reporting each output character's raw source span.
+// digit shorts only half-work (clusters/`=` only) and are rejected
+// digits are ASCII by construction), then the narrow path.
+// digits are significant; extras are consumed but dropped
+// digits combined with extreme unit/period ratios — unreachable
+// digits, the unit (when present) is ASCII letters only and must
+// dispatch only sees positional tokens.
+// dispatch: the parser re-lexes this span as the subcommand's
+// e.g. `assign_named<sys_days>` would pull in `parse_value`
+// early, so: terminate a stack copy of the format and require full
+// element, so this starts exactly at the subcommand's first arg.
+// empty when the member declares no `[[=Short]]`. Single-dash
+// enforced by `make_spec`, `parse_struct_impl`, and `describe_help`.
+// engine (`parser.hpp`) and the renderer (`help.hpp`) — that sharing is
+// entry per member, not per char). Multiple annotations
+// error attribution and the quoted-subcommand lifetime anchor.
+// error; `is_positional()` then means explicit `[[=Pos]]` only.
+// errors but own no spellings; dispatch matches alternatives,
+// every positional from its declaration order onward (strict
+// fail at runtime like before. Literals have static storage, so
+// false.
+// feeding `define_static_string` — never a named constexpr
+// first positional token dispatches instead.
+// folding style still fails the build). Empty spellings (e.g.
+// for slot dispatch and bare variants; the caller decides what
+// for vocabulary/custom styles. Keep parsing in a CLI-specific TU (the
+// forbidden alongside a variant (asserted in the
+// from `start_`. Always within the string.
+// from sane CLI input.
+// handling reports `InvalidFormat`.
+// handling; without one only whole seconds parse here.
+// has max <= 2^127 - 1.
+// has no argv to borrow from, so they stay errors
+// header-local `detail` block. Single-header internals stay where they
+// help) that earn a spot in the top-level `reopts::` namespace.
+// here; use a long option for numeric flags.
+// hidden members fail instead of vanishing (ADR-005).
+// hook, and comparator; per-member stores stay in `spec.func`.
+// if any (else the caller `continue`s the outer token loop).
+// immortal storage. Must live in template-parameter context (like
+// in `detail/lexer.hpp`; `parse()` fixes the lexer, so styles customize
+// in bundles: `-vsx` means three trues). The Explicit
+// in short clusters they behave as presence-only (bundles stay
+// including uppercase, is rejected by the caller.
+// index with blurbs.
+// inside `parse_struct_impl` — can name it.
+// instantiated. Positional bools are NOT flags (they parse the
+// int32_t (not Char): covers 16/32-bit wchar_t with no
+// integer `from_chars` rejects `+`. Stripping one `+` here makes
+// intermediate overflow means the unit-scaled input is
+// internal. Include the individual headers directly for a smaller surface:
+// is assigned directly post-parse.
+// is never displayed (the message is still constant-evaluated when
+// is not double negation, it is an error).
+// is parsed recursively as the alternative.
+// it recurses through). Declared here so slot dispatch — which runs
+// kept separate from `name`: `is_positional()` depends on `name`
+// last member of the struct. Vacuous without a span member.
+// leading `-` (two's complement magnitude — no UB for INTMAX_MIN).
+// lexer dequote into its own buffer instead of aliasing ours.
+// lexer-agnostic past this point.
+// like every other `duration_cast`. The range check is an integer
+// literal), hence the `!is_positional` on the flag arm.
+// locale-independent (English names, C whitespace) no matter
+// localisation never changes the CLI contract. Output is narrow for every
+// magnitude denominator (10^k, k <= 19)
+// magnitude numerator
+// magnitude with `-` is still zero). Only floating `Rep` uses the
+// makes the subcommand itself optional); unwrap one optional layer to
+// match the table. A bare number carries no unit (`bare` set — the
+// matcher so a case-only collision under a folding style still fails
+// matches and empty spec spellings are skipped outright.
+// matter (`-v` vs `--v` are different spellings), matched exactly.
+// may be any constant expression (e.g. a consteval-built
+// member types `assign_named` cannot compile (vectors, chrono).
+// members excluded — they capture the `--` remainder, never
+// members, `help.hpp` for `help_message`, and `annotations.hpp`/`style.hpp`
+// memberwise copy would leave `name`/`value` aliasing the
+// must come last. Vacuous without a subcommand member.
+// names, aliases, and negated spellings use the Style hook.
+// namespace: matched one char at a time, wide tokens via ASCII
+// negative period flips the overall sign via `fold_factor`.
+// negatives (sign-extended UTF-8 bytes) on signed ones.
+// nested wrappers out of this arm).
+// nested-wrapper one: `optional<vector<steady>>` reports the
+// nesting). Fail here with the supported set — not in the
+// never match (empty name, skipped in positional fill); the span
+// never negatable, never positional-multi (one fill like scalars).
+// never reaches them.
+// never the slot itself.
+// no silent wrap). This can only trigger past ~39 significant
+// nothing is lost. Safe at the end (yields empty). Always raw
+// of the optional/vector arms so wrapper-of-unsupported
+// once (`add, rm`), and the alternative's struct blurb.
+// one — but a plain `static constexpr` array of literal type is.
+// only (`m` = minutes — durations have no months); anything else,
+// only accepts structural element types, and `string_view` is not
+// onward, so anything fillable after one could never receive a
+// or of this iterator's own buffer. Computed on the fly so
+// order onward, so any fillable positional after one (span
+// order: positionals must appear in struct order).
+// out-of-range conversion exists on any `long double` width
+// overflow: int_part <= ULL_MAX and kept <= 19 give a numerator
+// overload wall inside `parse_member_chrono`. Sits ahead
+// overrides). Include this header for chrono members; it keeps <chrono> and
+// overwriting. Named repeats accumulate across matches; a
+// own argv. `advance` already moved `cur_` past the current
+// own single-char namespace: only short-vs-short collisions
+// owns trailing tokens: no span member, and no top-level
+// pair is unique). Feeds the variant message below.
+// parse (steady/file/custom clock, through any wrapper
+// parser never consumes a following argument as the value.
+// parser. The same func delivers true/false via the
+// parses recursively as the alternative. Single implementation
+// partial matching (see the `is_trailing_span` marker).
+// path borrows the remaining argv span, the raw-cmdline path the
+// path stays empty by design (nothing to borrow from).
+// path widens the ASCII format onto the stack first; the value
+// pattern as `cli_name_of`.
+// payloads are checked in make_spec above).
+// per char (bare presence) or with the rest-of-token as the
+// per token. Shorts match exactly (single-char namespace);
+// place. These are the only names (besides `parse`, errors, styles, and
+// pointer to `assign_named` and overwriting would hard-error for
+// positional fill); the `--` remainder is assigned directly.
+// positional from its order onward. Named repeats are
+// positional label (ADR-005).
+// positional specs' names) never collide. Shorts live in their
+// positional vector is never marked seen, so it keeps consuming
+// positional/named split.
+// positionals (the first positional token IS the subcommand name).
+// positionals alongside a subcommand variant.
+// presence means true, values parse as bool literals.
+// primary-vs-alias, alias-vs-alias. Empty spellings never collide
+// queries shared with help live in `detail/reflection.hpp`.
+// rational: ticks = value * unit / period, truncated toward zero
+// reach the variant for alternative enumeration.
+// read constevally from its annotation (no signature change).
+// remainder starts at the subcommand's first arg. Safe at the end
+// remaining command-line view. Exactly one side is live per call;
+// remap it to the caller's raw slice. Inner
+// rendering. The engine underneath (`detail::parse_struct` et al.) is
+// renders via its own `help_message<Alt>("prog sub")`; here just the
+// report `InvalidFormat`, not `InvalidParam`.
+// resolution prefers it for durations; everything else is untouched.
+// returns the same spec either way). Same immortal pattern as
+// rule (dynamic extent, matching width) it violates.
+// runtime index into the array is not); a command never collides
+// runtime-known but almost always 1-2 chars; the generic
+// seen, so a positional vector keeps consuming every
+// setter, so it must not instantiate `select_setter` (naming
+// shared loop instantiates per TU); expect full rebuilds on header touch.
+// short, so a multi-char cluster carrying one is rejected
+// shorts and enums stay exact (ADR-003, ADR-008).
+// shorts reuse it with negated=false; cluster chars call it
+// significant fraction digits (<= 19)
+// so new enumerators will not warn here — accepted tradeoff so
+// so the constrained overload above would be invisible there.)
+// source's buffer.
+// spaced-value lookahead, func call, seen marking. Single
+// span it must come last — and it crowds out anything else that
+// specialization wins over every built-in rule below.
+// specs never match a flag (the slot has no spellings of its own);
+// spelling instead of pointing at the library. Each builder is
+// spelling validity plus pairwise uniqueness. Asserted for bare
+// spelling. Enforced in `make_spec`.
+// spellings are long-only and do not match here, even
+// spellings are rejected (ADR-005).
+// splices; name the default-constructibility failure (ADR-005).
+// standalone `-5` lexes as a positional number (numbers first), so
+// stays long-only: a 1-char name can never equal a
+// stays type-ignorant; the spec decides here in the
+// std::string), so schema asserts name the offending member or
+// storage like `name`; wide tokens match via ASCII widening.
+// storage, subcommand enumeration, struct descriptions. Used by the spec
+// storage. Same pattern as `format_of`: reflection reads only via
+// storage; empty when no `[[=Alternate]]`.
+// strings (annotations are structural but not storage). The backing
+// struct. See ADR-001 and ADR-010.
+// struct. The wrapper supplies specs, aggregate, seen set, subcommand
+// style, and nothing else. The tokenizing engine that consumes these lives
+// subcommand name: exact match against primary cli-case
+// subcommand reports it, exactly like missing required params.
+// subcommand, so the outer loop ends here.
+// suffix syntax instead); unknown granularities stay empty and
+// target period): the duration grammar, no Format needed. More
+// template (not a function parameter): only template parameters are
+// template-parameter context).
+// the `--` remainder, never the positional fill). Gates top-level
+// the assert passes, so it must stay well-formed — hence
+// the build.
+// the delimiter, matching argv semantics).
+// the dispatch hook reads it back through the matching
+// the effective format. Nested wrappers fail loudly (ADR-006).
+// the first NUL means truncation. Embedded NULs and control characters in
+// the first pass runs first.
+// the first positional token dispatches instead, and the remainder
+// the lexer: the first argv element equal to the trailing delimiter.
+// the marker above).
+// the parser re-lexes this as the subcommand's own cmdline.
+// the parser.
+// the plain spelling, `false` for the negated one. The match site
+// the positional fill) could never receive a value.
+// the primary stays false and `parse_value` reports the include hint.
+// the remainder parses recursively as the alternative.
+// the slot wrapper below, for member subcommand slots.
+// the spaced lookahead inside `deliver`.
+// the spaced lookahead — bundles don't steal
+// the views need no immortal machinery.
+// their names, aliases, or synthesized negated names, compared
+// them to span capture instead of positional fill.
+// then). The token loop itself is shared across all structs.
+// there (loud, not a silent empty span).
+// thin instantiation per (Struct, Style, Char) instead of the
+// this also moves when the translator returns an owning string.
+// through config values, never lexer types.
+// throughout — CLI names are ASCII by construction.
+// to classify. Sets `overflowed=true` when dequoting needs the
+// to do with the alternative.
+// token (the parser reports `InvalidFormat` for it).
+// token ahead: `pos_` already sits past the current token), so
+// token dispatches, the rest parses as the alternative. T is the
+// token's own flags/views. Returns the error to propagate,
+// top-level variants in both `parse_variant_alt` overloads and, via
+// total: on a valid schema it returns an unreachable fallback that
+// transcodes inside the two-arg `parse_value`.
+// type names and type-level `Alternate` aliases, then
+// unaffected (name matching never consults `seen`).
+// unparseable payloads; the nesting constraint keeps
+// unsigned one wraps. Clamp at max instead, per the `Count`
+// untouched and a cmdline probe cannot clobber the current
+// uses the same access context as member enumeration (ADR-005).
+// value); repeats accumulate instead of overwriting. Never required,
+// value-initialized, so they must be default-constructible (ADR-005).
+// value. `has_val` and `err` let clusters override the
+// value: declare the list last (span members excluded, they
+// variable, since `std::string` is not a literal type.
+// variant's alternatives and assign the winner to the slot. One
+// views (ADR-007).
+// views. Users never name these; `parse()` fixes the lexer. Style
+// what earns this file its place in `detail/` rather than in a
+// what the application installed globally.
+// whole token loop.
+// widening of the narrow char.
+// with a library-pointing message instead of the meta throw. A
+// with itself.
+// with the Style's matcher (so a case-only collision under a
+// without identifiers (anonymous unions, unnamed bitfields). Fail
+// working with literals. (It cannot route through parser.hpp's
+// wrapper), so the first positional token is the
+// ~15% of parse cycles). Manual loops are faster here and stay

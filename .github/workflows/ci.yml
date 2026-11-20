@@ -10,6 +10,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Comment policy
+        run: sh tools/check-comments.sh
+
   unit:
     runs-on: ubuntu-latest
     container: gcc:16.2

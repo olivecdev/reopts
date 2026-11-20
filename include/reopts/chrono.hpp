@@ -496,9 +496,9 @@ namespace reopts {
     /// floating point): out-of-range counts and negatives into unsigned
     /// reps are `InvalidFormat` (`-0` is still zero); up to 19 fraction
     /// digits are significant, extras are consumed but dropped before
-    /// truncation. Floating reps keep the historical approximate
-    /// `long double` path. An empty value is `EmptyValue`; wide inputs use
-    /// an ASCII-only stack transcode, and non-ASCII is `InvalidFormat`.
+    /// truncation. Floating reps keep the approximate `long double` path.
+    /// An empty value is `EmptyValue`; wide inputs use an ASCII-only stack
+    /// transcode, and non-ASCII is `InvalidFormat`.
     template <typename T, typename Char>
         requires(detail::is_duration<T>::value)
     constexpr std::expected<T, ParseErrc> parse_value(std::basic_string_view<Char> str) {

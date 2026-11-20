@@ -99,8 +99,8 @@ namespace detail {
     // `short_names_of`: mutation feeding `define_static_string`).
     // constraints: GCC 16 P2996 cannot compare immortal pointers from
     // `define_static_string` in its constant evaluator, so append raw
-    // (ptr, n) pairs instead of constructing from the views. Remove when
-    // immortal-pointer comparison becomes usable.
+    // (ptr, n) pairs instead of constructing from the views.
+    // Remove when immortal-pointer comparison becomes usable.
     template <typename Style, std::meta::info Alt>
     consteval std::string_view subcommand_spelling() {
         std::string s;

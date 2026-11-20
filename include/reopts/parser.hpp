@@ -677,8 +677,8 @@ namespace reopts {
 
         // Span arm selected by tag dispatch.
         // constraints: GCC 16 P2996 instantiates the discarded `if constexpr`
-        // arm for the first span member, so keep the arms separate. Remove
-        // when discarded reflection arms stay uninstantiated.
+        // arm for the first span member, so keep the arms separate.
+        // Remove when discarded reflection arms stay uninstantiated.
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
