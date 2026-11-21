@@ -166,31 +166,23 @@ namespace reopts {
             return ok;
         }
 
-        // At most one annotation, no embedded NUL. Serves members and structs;
-        // enforced by `make_spec`, `parse_struct_impl`, and `describe_help`.
-        template <std::meta::info Target>
-        consteval bool format_annotations_valid() {
-            static constexpr auto found =
-                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Format));
-            if constexpr (found.size() > 1) {
-                return false;
-            } else if constexpr (found.size() == 1) {
-                constexpr auto ann = std::meta::extract<Format>(found[0]);
-                return fixed_payload_clean(ann.fmt);
-            } else {
-                return true;
-            }
+        consteval bool annotation_payload_clean(Format const& ann) {
+            return fixed_payload_clean(ann.fmt);
         }
 
-        template <std::meta::info Target>
-        consteval bool help_annotations_valid() {
+        consteval bool annotation_payload_clean(Help const& ann) {
+            return fixed_payload_clean(ann.text);
+        }
+
+        template <std::meta::info Target, typename Annotation>
+        consteval bool single_payload_annotations_valid() {
             static constexpr auto found =
-                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Help));
+                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Annotation));
             if constexpr (found.size() > 1) {
                 return false;
             } else if constexpr (found.size() == 1) {
-                constexpr auto ann = std::meta::extract<Help>(found[0]);
-                return fixed_payload_clean(ann.text);
+                constexpr auto ann = std::meta::extract<Annotation>(found[0]);
+                return annotation_payload_clean(ann);
             } else {
                 return true;
             }
@@ -288,35 +280,22 @@ namespace reopts {
             return "reopts: Alternate spellings invalid (unreachable)";
         }
 
-        template <std::meta::info Target>
-        consteval std::string format_msg() {
+        template <std::meta::info Target, typename Annotation>
+        consteval std::string single_payload_annotation_msg() {
             static constexpr auto found =
-                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Format));
+                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Annotation));
+            constexpr std::string_view label = std::meta::identifier_of(^^Annotation);
             if constexpr (found.size() > 1) {
                 return std::string("reopts: '") + target_tag<Target>() + std::string("' has ") +
-                       std::to_string(found.size()) +
-                       std::string(" Format annotations (at most one)");
+                       std::to_string(found.size()) + std::string(" ") + std::string{label} +
+                       std::string(" annotations (at most one)");
             } else if constexpr (found.size() == 1) {
-                return std::string("reopts: '") + target_tag<Target>() +
-                       std::string("' Format payload has an embedded NUL (silently truncates)");
+                return std::string("reopts: '") + target_tag<Target>() + std::string("' ") +
+                       std::string{label} +
+                       std::string(" payload has an embedded NUL (silently truncates)");
             } else {
-                return "reopts: Format annotations invalid (unreachable)";
-            }
-        }
-
-        template <std::meta::info Target>
-        consteval std::string help_msg() {
-            static constexpr auto found =
-                std::define_static_array(std::meta::annotations_of_with_type(Target, ^^Help));
-            if constexpr (found.size() > 1) {
-                return std::string("reopts: '") + target_tag<Target>() + std::string("' has ") +
-                       std::to_string(found.size()) +
-                       std::string(" Help annotations (at most one)");
-            } else if constexpr (found.size() == 1) {
-                return std::string("reopts: '") + target_tag<Target>() +
-                       std::string("' Help payload has an embedded NUL (silently truncates)");
-            } else {
-                return "reopts: Help annotations invalid (unreachable)";
+                return std::string("reopts: ") + std::string{label} +
+                       std::string(" annotations invalid (unreachable)");
             }
         }
 
@@ -380,35 +359,32 @@ namespace reopts {
             };
         }
 
-        // One ordered pair of distinct alternatives: primary-vs-primary,
-        // primary-vs-alias, alias-vs-alias. Empty spellings never collide
-        // (mirrors `spec_spellings_overlap`); comparison uses the Style's
-        // matcher so a case-only collision under a folding style still fails
-        // the build.
+        // First colliding spelling between two alternatives (empty when the
+        // pair is unique). Feeds the variant message below.
         template <typename Style, std::meta::info A, std::meta::info B>
-        consteval bool subcommand_pair_unique() {
+        consteval std::string first_spelling_collision() {
             auto eq = [](std::string_view x, std::string_view y) {
                 return !x.empty() && !y.empty() && Style::template names_equal<char>(x, y);
             };
             if (eq(subcommand_primary_name<Style, A>(), subcommand_primary_name<Style, B>())) {
-                return false;
+                return std::string(subcommand_primary_name<Style, A>());
             }
             for (std::string_view x : alt_names_of<A>()) {
                 if (eq(x, subcommand_primary_name<Style, B>())) {
-                    return false;
+                    return std::string(x);
                 }
                 for (std::string_view y : alt_names_of<B>()) {
                     if (eq(x, y)) {
-                        return false;
+                        return std::string(x);
                     }
                 }
             }
             for (std::string_view y : alt_names_of<B>()) {
                 if (eq(y, subcommand_primary_name<Style, A>())) {
-                    return false;
+                    return std::string(y);
                 }
             }
-            return true;
+            return {};
         }
 
         // Primary names plus type-level `[[=Alternate{"..."}]]` aliases must
@@ -447,7 +423,7 @@ namespace reopts {
                 ok = ok && subcommand_alt_spellings_valid<Style, a>();
                 template for (constexpr auto b : alts) {
                     if constexpr (!std::is_same_v<typename[:a:], typename[:b:]>) {
-                        ok = ok && subcommand_pair_unique<Style, a, b>();
+                        ok = ok && first_spelling_collision<Style, a, b>().empty();
                     }
                 }
             }
@@ -459,34 +435,6 @@ namespace reopts {
         consteval bool subcommand_slot_names_valid() {
             using Variant = typename subcommand_variant_of<typename[:type_of(Member):]>::type;
             return variant_names_valid<Style, Variant>();
-        }
-
-        // First colliding spelling between two alternatives (empty when the
-        // pair is unique). Feeds the variant message below.
-        template <typename Style, std::meta::info A, std::meta::info B>
-        consteval std::string first_spelling_collision() {
-            auto eq = [](std::string_view x, std::string_view y) {
-                return !x.empty() && !y.empty() && Style::template names_equal<char>(x, y);
-            };
-            if (eq(subcommand_primary_name<Style, A>(), subcommand_primary_name<Style, B>())) {
-                return std::string(subcommand_primary_name<Style, A>());
-            }
-            for (std::string_view x : alt_names_of<A>()) {
-                if (eq(x, subcommand_primary_name<Style, B>())) {
-                    return std::string(x);
-                }
-                for (std::string_view y : alt_names_of<B>()) {
-                    if (eq(x, y)) {
-                        return std::string(x);
-                    }
-                }
-            }
-            for (std::string_view y : alt_names_of<B>()) {
-                if (eq(y, subcommand_primary_name<Style, A>())) {
-                    return std::string(y);
-                }
-            }
-            return {};
         }
 
         // Variant message: first invalid alternative, else first colliding pair

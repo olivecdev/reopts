@@ -120,7 +120,10 @@ namespace reopts {
         consteval auto describe_help() {
             // Struct blurb (member payloads are checked in make_spec
             // below): at most one Help annotation, no embedded NUL.
-            static_assert(help_annotations_valid<^^Struct>(), help_msg<^^Struct>());
+            static_assert(
+                single_payload_annotations_valid<^^Struct, Help>(),
+                single_payload_annotation_msg<^^Struct, Help>()
+            );
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));

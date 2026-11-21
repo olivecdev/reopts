@@ -865,8 +865,14 @@ namespace reopts {
                 member_alt_spellings_valid<Style, Member>(), bad_member_alt_msg<Style, Member>()
             );
             // Annotation payloads: at most one, no embedded NUL.
-            static_assert(format_annotations_valid<Member>(), format_msg<Member>());
-            static_assert(help_annotations_valid<Member>(), help_msg<Member>());
+            static_assert(
+                single_payload_annotations_valid<Member, Format>(),
+                single_payload_annotation_msg<Member, Format>()
+            );
+            static_assert(
+                single_payload_annotations_valid<Member, Help>(),
+                single_payload_annotation_msg<Member, Help>()
+            );
             static_assert(
                 !explicit_value || boolean,
                 "ExplicitValue applies only to bool (or optional<bool>) members"
@@ -1706,7 +1712,10 @@ namespace reopts {
             );
             // Struct blurb: at most one Help, no embedded NUL (member
             // payloads are checked in make_spec above).
-            static_assert(detail::help_annotations_valid<^^Struct>(), detail::help_msg<^^Struct>());
+            static_assert(
+                detail::single_payload_annotations_valid<^^Struct, Help>(),
+                detail::single_payload_annotation_msg<^^Struct, Help>()
+            );
             // Negation synthesizes spellings (`no-<name>`), so collisions
             // (e.g. `no_cache` vs. negatable `cache`) are reachable: fail the
             // build instead of routing by match order.

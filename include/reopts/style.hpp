@@ -60,6 +60,45 @@ namespace reopts {
             }
             return true;
         }
+
+        template <typename Char>
+        constexpr std::basic_string<Char>
+        kebab_case_words(std::basic_string_view<Char> identifier) {
+            std::basic_string<Char> out;
+            bool                    first = true;
+            for (auto word : identifier | chunk_words) {
+                if (!first) {
+                    out += static_cast<Char>('-');
+                }
+                first = false;
+                for (Char c : word) {
+                    out +=
+                        (c >= static_cast<Char>('A') && c <= static_cast<Char>('Z')) ?
+                            static_cast<Char>(c - static_cast<Char>('A') + static_cast<Char>('a')) :
+                            c;
+                }
+            }
+            return out;
+        }
+
+        template <typename Char>
+        constexpr std::basic_string<Char>
+        pascal_case_words(std::basic_string_view<Char> identifier) {
+            std::basic_string<Char> out;
+            for (auto word : identifier | chunk_words) {
+                if (word.empty()) {
+                    continue;
+                }
+                Char c = word[0];
+                out += (c >= static_cast<Char>('a') && c <= static_cast<Char>('z')) ?
+                           static_cast<Char>(c - static_cast<Char>('a') + static_cast<Char>('A')) :
+                           c;
+                for (std::size_t i = 1; i < word.size(); ++i) {
+                    out += word[i];
+                }
+            }
+            return out;
+        }
     } // namespace detail
 
     /// Runtime configuration for the lexer (syntax alphabet only, no naming).
@@ -175,34 +214,12 @@ namespace reopts {
 
         /// Identifier words become lowercase kebab-case (`input_path` -> `input-path`).
         static constexpr std::string convert_identifier_to_cli_case(std::string_view identifier) {
-            std::string out;
-            bool        first = true;
-            for (auto word : identifier | detail::chunk_words) {
-                if (!first) {
-                    out += '-';
-                }
-                first = false;
-                for (char const c : word) {
-                    out += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-                }
-            }
-            return out;
+            return detail::kebab_case_words<char>(identifier);
         }
 
         /// Same word mapping as the narrow overload, for wide identifiers.
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view identifier) {
-            std::wstring out;
-            bool         first = true;
-            for (auto word : identifier | detail::chunk_words) {
-                if (!first) {
-                    out += L'-';
-                }
-                first = false;
-                for (wchar_t const c : word) {
-                    out += (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
-                }
-            }
-            return out;
+            return detail::kebab_case_words<wchar_t>(identifier);
         }
 
         /// Negation prefix for negatable bools (`--no-sync`): ASCII by
@@ -261,34 +278,12 @@ namespace reopts {
 
         /// Identifier words become PascalCase (`input_path` -> `InputPath`).
         static constexpr std::string convert_identifier_to_cli_case(std::string_view identifier) {
-            std::string out;
-            for (auto word : identifier | detail::chunk_words) {
-                if (word.empty()) {
-                    continue;
-                }
-                char const c  = word[0];
-                out          += (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
-                for (std::size_t i = 1; i < word.size(); ++i) {
-                    out += word[i];
-                }
-            }
-            return out;
+            return detail::pascal_case_words<char>(identifier);
         }
 
         /// Same word mapping as the narrow overload, for wide identifiers.
         static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view identifier) {
-            std::wstring out;
-            for (auto word : identifier | detail::chunk_words) {
-                if (word.empty()) {
-                    continue;
-                }
-                wchar_t const c = word[0];
-                out += (c >= L'a' && c <= L'z') ? static_cast<wchar_t>(c - L'a' + L'A') : c;
-                for (std::size_t i = 1; i < word.size(); ++i) {
-                    out += word[i];
-                }
-            }
-            return out;
+            return detail::pascal_case_words<wchar_t>(identifier);
         }
 
         /// Negation prefix (`-NoSync`): ASCII by construction, like GNU's.
