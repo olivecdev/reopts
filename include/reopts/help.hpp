@@ -38,24 +38,6 @@ namespace reopts {
             }
         }
 
-        // Struct-level blurb from `struct [[=Help{"..."}]] S {...};`.
-        // Empty when the struct carries no annotation.
-        template <typename Struct>
-        consteval std::string_view struct_blurb_of() {
-            constexpr auto found =
-                std::define_static_array(std::meta::annotations_of_with_type(^^Struct, ^^Help));
-            if constexpr (found.size() == 0) {
-                return {};
-            } else {
-                constexpr std::size_t n =
-                    std::string_view{std::meta::extract<Help>(found[0]).text}.size();
-                return std::string_view{
-                    std::define_static_string(std::string{std::meta::extract<Help>(found[0]).text}),
-                    n
-                };
-            }
-        }
-
         // One rendered row: the spec fields help needs, plus the description
         // and the positional display label (cli-case identifier). Narrow
         // throughout — CLI names are ASCII by construction.
@@ -127,9 +109,7 @@ namespace reopts {
             std::array<SubcommandEntry, alts.size()> out{};
             std::size_t                              i = 0;
             template for (constexpr auto a : alts) {
-                out[i++] = SubcommandEntry{
-                    subcommand_spelling<Style, a>(), struct_blurb_of<typename[:a:]>()
-                };
+                out[i++] = SubcommandEntry{subcommand_spelling<Style, a>(), help_of<a>()};
             }
             return out;
         }
@@ -185,7 +165,7 @@ namespace reopts {
     template <typename Struct, typename Style = GNUStyle, typename Translator = identity_translator>
     std::string help_message(std::string_view prog, Translator&& tr = Translator{}) {
         static constexpr auto             entries = detail::describe_help<Struct, Style>();
-        static constexpr std::string_view blurb   = detail::struct_blurb_of<Struct>();
+        static constexpr std::string_view blurb   = detail::help_of<^^Struct>();
 
         auto const t = [&](std::string_view msgid) -> std::string {
             if (msgid.empty()) {

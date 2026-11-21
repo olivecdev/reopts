@@ -851,15 +851,6 @@ namespace reopts::detail {
     using CmdlineLexer  = BasicCmdlineLexer<char>;
     using WCmdlineLexer = BasicCmdlineLexer<wchar_t>;
 
-    struct LexerCheckConfig {
-        static constexpr LexerConfig options{
-            .long_prefix           = "--",
-            .short_prefix          = '-',
-            .param_value_separator = '=',
-            .trailing_delimiter    = "--",
-        };
-    };
-
     static_assert(std::input_or_output_iterator<Lexer::iterator>);
     static_assert(std::sentinel_for<std::default_sentinel_t, Lexer::iterator>);
     static_assert(std::ranges::input_range<Lexer>);

@@ -247,27 +247,6 @@ namespace reopts {
         std::optional<ParseErrc>
         assign_chrono(void* aggregate, std::basic_string_view<Char> value, bool negated);
 
-        /// ASCII-only equality between a narrow spec name and a possibly wide
-        /// token; keeps wide matching allocation-free (ADR-002).
-        template <typename Char>
-        static constexpr bool ascii_equal(std::string_view sv, std::basic_string_view<Char> wide) {
-            if (sv.size() != wide.size()) {
-                return false;
-            }
-            for (std::size_t i = 0; i < sv.size(); ++i) {
-                if (static_cast<Char>(sv[i]) != wide[i]) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        template <typename Char>
-        static constexpr bool
-        ascii_equal_cstr(char const* narrow, std::basic_string_view<Char> wide) {
-            return ascii_equal(std::string_view{narrow}, wide);
-        }
-
         /// Copy ASCII-only wide text into a narrow stack buffer (no heap).
         /// Returns false when any char is non-ASCII or the buffer is too small.
         template <typename Char, std::size_t N>
@@ -343,7 +322,7 @@ namespace reopts {
             return T{str};
         } else if constexpr (std::is_same_v<T, bool>) {
             auto eq = [](std::basic_string_view<Char> a, char const* b) constexpr {
-                return detail::ascii_equal_cstr(b, a);
+                return detail::names_equal_exact<Char>(b, a);
             };
             if (eq(str, "true") || eq(str, "1") || eq(str, "yes") || eq(str, "on") ||
                 eq(str, "y")) {
@@ -390,7 +369,7 @@ namespace reopts {
         } else if constexpr (std::is_enum_v<T>) {
             template for (constexpr auto e :
                           std::define_static_array(std::meta::enumerators_of(^^T))) {
-                if (detail::ascii_equal(std::meta::identifier_of(e), str)) {
+                if (detail::names_equal_exact(std::meta::identifier_of(e), str)) {
                     return [:e:];
                 }
             }

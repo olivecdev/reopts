@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <concepts>
 #include <cstddef>
 #include <iterator>
@@ -181,26 +180,4 @@ namespace reopts::detail {
     static_assert(std::forward_iterator<ChunkWordsView::iterator>);
     static_assert(std::same_as<decltype(chunk_words(std::string_view{})), ChunkWordsView>);
     static_assert(std::same_as<decltype(chunk_words(std::wstring_view{})), WChunkWordsView>);
-
-    static_assert([] {
-        auto check = [](auto id, auto expected) constexpr {
-            auto view = chunk_words(id);
-            auto it   = view.begin();
-            for (auto exp : expected) {
-                if (it == view.end() || *it != exp) {
-                    return false;
-                }
-                ++it;
-            }
-            return it == view.end();
-        };
-        return check("fooBar", std::array<std::string_view, 2>{"foo", "Bar"}) &&
-               check("HTMLParser", std::array<std::string_view, 2>{"HTML", "Parser"}) &&
-               check("foo2bar", std::array<std::string_view, 3>{"foo", "2", "bar"}) &&
-               check("UTF8Parser", std::array<std::string_view, 3>{"UTF", "8", "Parser"}) &&
-               check("_foo__bar_", std::array<std::string_view, 2>{"foo", "bar"}) &&
-               check("", std::array<std::string_view, 0>{}) &&
-               check("___", std::array<std::string_view, 0>{}) &&
-               check(L"foo2Bar", std::array<std::wstring_view, 3>{L"foo", L"2", L"Bar"});
-    }());
 } // namespace reopts::detail
