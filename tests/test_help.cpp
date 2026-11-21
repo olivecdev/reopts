@@ -22,6 +22,12 @@ namespace {
         bool flag = false;
     };
 
+    struct PsHelpTool {
+        bool                  verbose = false;
+        [[= reopts::No]] bool sync    = true;
+        std::string           outFile;
+    };
+
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
     }
@@ -72,5 +78,15 @@ int main() {
     "help_minimal_renders_exact"_test = [] {
         std::string m = reopts::help_message<Bare>("bare");
         expect(m == "Usage: bare [options]\nOptions:\n  --flag\n");
+    };
+
+    "help_powershell_renders_single_dash_longs"_test = [] {
+        std::string m     = reopts::help_message<PsHelpTool, reopts::PowerShellStyle>("tool");
+        std::string first = m.substr(0, m.find('\n'));
+        expect(first == "Usage: tool [options]");
+        expect(contains(m, "-Verbose"));
+        expect(contains(m, "-Sync, -NoSync"));
+        expect(contains(m, "-OutFile <value>"));
+        expect(!contains(m, "--"));
     };
 }

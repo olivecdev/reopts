@@ -206,10 +206,12 @@ namespace reopts {
         }();
         // Spelling column, one string per entry, in declaration order.
         std::array<std::string, entries.size()> spellings{};
+        static constexpr BasicLexerConfig<char> cfg = Style::template lexer_config<char>();
+        std::string const                       long_prefix{cfg.long_prefix};
         for (std::size_t i = 0; i < entries.size(); ++i) {
             auto const& e = entries[i];
             if (e.is_span) {
-                spellings[i] = "[-- args...]";
+                spellings[i] = "[" + std::string{cfg.trailing_delimiter} + " args...]";
             } else if (e.is_named()) {
                 std::string s;
                 auto const  add = [&](std::string token) {
@@ -221,19 +223,21 @@ namespace reopts {
                     }
                     s += token;
                 };
-                for (char c : e.short_names) {
-                    add(std::string{'-'} + c);
+                if (cfg.short_prefix != char{}) {
+                    for (char c : e.short_names) {
+                        add(std::string{cfg.short_prefix} + c);
+                    }
                 }
-                add(std::string{"--"} + std::string{e.name});
+                add(long_prefix + std::string{e.name});
                 for (auto const& a : e.alt_names) {
-                    add(std::string{"--"} + std::string{a});
+                    add(long_prefix + std::string{a});
                 }
                 if (!e.negated_name.empty()) {
                     if (!s.empty()) {
                         s += ", ";
                     }
                     // Negated forms never take a value: no placeholder.
-                    s += "--" + std::string{e.negated_name};
+                    s += long_prefix + std::string{e.negated_name};
                 }
                 spellings[i] = s;
             } else {
@@ -261,7 +265,7 @@ namespace reopts {
         }
         for (auto const& e : entries) {
             if (e.is_span) {
-                out += " [-- args...]";
+                out += " [" + std::string{cfg.trailing_delimiter} + " args...]";
             }
         }
         if constexpr (detail::has_subcommand_member<Struct>()) {
