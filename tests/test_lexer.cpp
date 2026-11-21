@@ -4,6 +4,7 @@
 #include <ostream>
 #include <ranges>
 #include <reopts/detail/lexer.hpp>
+#include <reopts/style.hpp>
 #include <span>
 #include <string>
 #include <string_view>

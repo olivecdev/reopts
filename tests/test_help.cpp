@@ -1,5 +1,7 @@
 #include <boost/ut.hpp>
-#include <reopts/reopts.hpp>
+#include <reopts/annotations.hpp>
+#include <reopts/help.hpp>
+#include <reopts/style.hpp>
 #include <span>
 #include <string>
 #include <string_view>
