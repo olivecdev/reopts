@@ -10,7 +10,7 @@ File: `include/reopts/detail/lexer.hpp` (internal — users never name these;
 
 ## Tokens
 
-`BasicToken<Char>` (`lexer.hpp:70`) — a view triple plus a kind:
+`BasicToken<Char>` — a view triple plus a kind:
 
 | kind | meaning | `name` | `value` |
 |---|---|---|---|
@@ -28,7 +28,7 @@ distinguishes `--flag` from `--flag=` by it.
 
 | class | input | notes |
 |---|---|---|
-| `BasicLexer<Char>` (`lexer.hpp:233`) | `span<Char const* const>` argv | one token per element, zero-copy |
+| `BasicLexer<Char>` | `span<Char const* const>` argv | one token per element, zero-copy |
 | `BasicCmdlineLexer<Char>` | raw `string_view` cmdline | splits (Windows quoting rules) and lexes in one pass |
 | `BasicWinArgvView<Char>` (`lexer.hpp`) | raw `string_view` cmdline | argv-shaped **view** over the cmdline (no vector) with `CommandLineToArgvW`-equivalent dequoting (`2n`/`2n+1` backslashes, quote toggling, `""` as literal quote, mid-token merge, unterminated treated as closed); plain tokens borrow the cmdline, quoted ones use a per-token 1024-char stack buffer (`overflow()` on excess) |
 
@@ -42,7 +42,7 @@ the parser's spaced-value lookahead depends on advance-and-restore.
 
 ## Classification: `classify_token`
 
-Pure function of one argv element + config (`lexer.hpp:201`):
+Pure function of one argv element + config:
 
 1. Empty → positional (defensive; argv elements are never empty in practice).
 2. `allow_bare_key_values()` style (no prefixes, separator set) → `lex_bare`:
@@ -61,7 +61,7 @@ Pure function of one argv element + config (`lexer.hpp:201`):
 
 ## Config: `BasicLexerConfig<Char>`
 
-Syntax alphabet only, no naming (`style.hpp:31`): `long_prefix`,
+Syntax alphabet only, no naming: `long_prefix`,
 `short_prefix` (`Char{}`, not empty-view, disables shorts — a single char
 by design), `param_value_separator` (`Char{}` never matches, so `=` stays
 literal), `trailing_delimiter` (empty disables trailing mode). Derived
@@ -81,7 +81,7 @@ non-ASCII, and values are never inspected here.
 
 ## Short-string fast paths
 
-`starts_with_at` / `find_char` (`lexer.hpp:102-125`): manual loops
+`starts_with_at` / `find_char`: manual loops
 replacing `string_view::starts_with(view)` and `find(char)` at the four
 call sites (`classify_token`, `lex_bare/long/short`). Rationale, measured
 with `perf`: the generic calls lower to libc `memcmp`/`memchr`, whose AVX2

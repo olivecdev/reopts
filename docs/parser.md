@@ -36,17 +36,17 @@ by duplicating the loop.
 
 ## The specs table
 
-`detail::describe_params<Struct, Style, Char>()` (`parser.hpp:715`) is
+`detail::describe_params<Struct, Style, Char>()` is
 `consteval` and returns `std::array<BasicParamSpec<Char>, N>` — one entry per
 non-static data member, in declaration order. Each `BasicParamSpec`
-(`parser.hpp:303`) carries:
+carries:
 
 | field | meaning |
 |---|---|
 | `name` | cli-case member name (narrow immortal storage; ASCII by construction) |
 | `short_names` | packed `Short` chars, one immortal string |
 | `alt_names` | span of immortal `Alternate` views |
-| `is_required` | set unless optional/vector/bool/counter (`parser.hpp:593`) |
+| `is_required` | set unless optional/vector/bool/counter |
 | `is_counter` / `takes_value` / `explicit_bool` | presence-vs-value behavior |
 | `negated_name` | synthesized `--no-<name>` for `Negatable` |
 | `is_span` | `--`-remainder capture; never matches, assigned post-parse |
@@ -59,7 +59,7 @@ The table is `static constexpr` inside the wrapper: built once per
 
 ## Setter dispatch
 
-`select_setter<Struct, Member, Char>()` (`parser.hpp:431`) picks one of six
+`select_setter<Struct, Member, Char>()` picks one of six
 `assign_*` instantiations per member via `if constexpr` — **as a separate
 function, not inline in `make_spec`**, because forming `&assign_named<T>`
 instantiates it: defaulting-then-overwriting would hard-error for member
@@ -85,7 +85,7 @@ only (span specs never match); the span is assigned directly post-parse.
 
 ## The type-erased loop
 
-`parse_loop<Char, Lex>` (`parser.hpp:964`) is templated **only** on character
+`parse_loop<Char, Lex>` is templated **only** on character
 width and lexer kind — four instantiations per TU, shared by all structs —
 instead of per (Struct, Style, Char, Lex). The per-struct remainder travels
 through four type-free channels:
@@ -108,7 +108,7 @@ through four type-free channels:
    Shorts stay exact (single-char namespace, matched inline).
 
 Two lexer kinds need two remainder shapes, so the hook takes a normalized
-`SubcommandRemainder<Char>` (`parser.hpp:911`): the argv span or the cmdline
+`SubcommandRemainder<Char>`: the argv span or the cmdline
 view plus a tag. The loop fills the live side via `if constexpr` on `Lex`;
 past that point it is lexer-agnostic.
 
@@ -177,7 +177,7 @@ from its order onward, and named repeats accumulate across matches.
 
 ## Values: `parse_value`
 
-Single-arg overload (`parser.hpp:175`): empty → `EmptyValue` (or `nullopt`
+Single-arg overload: empty → `EmptyValue` (or `nullopt`
 for `optional`); same-view borrow; `is_constructible` (owning strings,
 `filesystem::path`); bool literals (`true/1/yes/on/y`, …); `from_chars`
 arithmetic (wide: ASCII stack transcode, 64 B); enums via
