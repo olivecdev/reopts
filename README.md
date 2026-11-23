@@ -206,6 +206,31 @@ auto tr = [](std::string_view s) { return std::string{gettext(std::string{s}.c_s
 std::println("{}", reopts::help_message<Copy>("cp", tr));
 ```
 
+No implicit `--help`: the parser never intercepts flags, prints, or exits — it
+just returns `expected`. Define the flag yourself and check before full parse
+(required params would otherwise fail first):
+
+```cpp
+struct Tool {
+    [[=reopts::Short{'h'}]] bool help;
+    std::string input; // required
+};
+
+for (int i = 1; i < argc; ++i) {
+    std::string_view a{argv[i]};
+    if (a == "--help" || a == "-h") {
+        std::println("{}", reopts::help_message<Tool>(argv[0]));
+        return 0;
+    }
+}
+auto options = reopts::parse<Tool>(argc, argv);
+```
+
+That's because the `help_message` function is a cold path that allocates memory for the formatted
+help text, contradicting the library's zero-allocation design. Also, the exact spelling for the help
+option in the CLI can very in multiple ways: it can be a subcommand or a flag or a flag to a
+subcommand... The library can't reliably know which one best match your intent.
+
 ## Styles
 
 `reopts::GNUStyle` is the default (`--long`, `-s`, `=`, `--` trailing,
