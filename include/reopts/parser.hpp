@@ -1200,6 +1200,16 @@ namespace reopts {
             return false;
         }
 
+        template <typename Char, std::size_t N>
+        consteval bool has_required_params(std::array<BasicParamSpec<Char>, N> const& specs) {
+            for (std::size_t i = 0; i < N; ++i) {
+                if (specs[i].is_required) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         template <typename Style, typename Char, std::size_t N>
         consteval bool has_duplicate_spellings(std::array<BasicParamSpec<Char>, N> const& specs) {
             // Subcommand slots carry the member name for missing-required
@@ -1704,6 +1714,11 @@ namespace reopts {
             Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
         ) {
             static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
+            static_assert(
+                specs.size() > 0,
+                "reopts structs must declare at least one member: empty structs have "
+                "nothing to parse"
+            );
             // The struct is value-initialized and members are assigned through
             // splices; name the default-constructibility failure (ADR-005).
             static_assert(
@@ -1772,7 +1787,8 @@ namespace reopts {
                     lexer,
                     std::span<detail::BasicParamSpec<Char> const>{specs.data(), specs.size()},
                     &result, std::span<bool>{seen.data(), seen.size()}, cfg, arg_count,
-                    require_args, detail::has_span_member<Struct, Char>(), dispatch,
+                    require_args && detail::has_required_params(specs),
+                    detail::has_span_member<Struct, Char>(), dispatch,
                     detail::select_names_equal<Style, Char>()
                 )) {
                 return std::expected<Struct, BasicParseError<Char>>(
