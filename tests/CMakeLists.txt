@@ -97,3 +97,5 @@ add_reopts_neg_test(neg_private_member)
 add_reopts_neg_test(neg_non_default_constructible)
 add_reopts_neg_test(neg_empty_struct
     EXPECTED_DIAGNOSTIC "empty structs have nothing to parse")
+add_reopts_neg_test(neg_empty_help
+    EXPECTED_DIAGNOSTIC "empty structs have nothing to parse")

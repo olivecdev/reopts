@@ -87,9 +87,9 @@ namespace reopts {
 
         // `add|remove|...` for the usage line, immortal (same raw-append rule as
         // the marker above).
-        template <typename Struct, typename Style>
-        consteval std::string_view subcommand_usage() {
-            static constexpr auto alts = subcommand_alternatives_of<Struct>();
+        template <typename V, typename Style>
+        consteval std::string_view variant_usage() {
+            static constexpr auto alts = variant_alternatives<V>::infos();
             std::string           s;
             bool                  first = true;
             template for (constexpr auto a : alts) {
@@ -104,14 +104,28 @@ namespace reopts {
         }
 
         template <typename Struct, typename Style>
-        consteval auto describe_subcommands() {
-            static constexpr auto                    alts = subcommand_alternatives_of<Struct>();
+        consteval std::string_view subcommand_usage() {
+            using MemberType = typename[:type_of(subcommand_member_of<Struct>()):];
+            using Variant    = typename subcommand_variant_of<MemberType>::type;
+            return variant_usage<Variant, Style>();
+        }
+
+        template <typename V, typename Style>
+        consteval auto describe_variant_subcommands() {
+            static constexpr auto                    alts = variant_alternatives<V>::infos();
             std::array<SubcommandEntry, alts.size()> out{};
             std::size_t                              i = 0;
             template for (constexpr auto a : alts) {
                 out[i++] = SubcommandEntry{subcommand_spelling<Style, a>(), help_of<a>()};
             }
             return out;
+        }
+
+        template <typename Struct, typename Style>
+        consteval auto describe_subcommands() {
+            using MemberType = typename[:type_of(subcommand_member_of<Struct>()):];
+            using Variant    = typename subcommand_variant_of<MemberType>::type;
+            return describe_variant_subcommands<Variant, Style>();
         }
 
         // Static description in declaration order. Reuses `make_spec` with
@@ -127,6 +141,11 @@ namespace reopts {
             static constexpr auto ctx = std::meta::access_context::current();
             static constexpr auto members =
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            static_assert(
+                members.size() > 0,
+                "reopts structs must declare at least one member: empty structs have nothing to "
+                "parse"
+            );
             constexpr std::size_t    N = members.size();
             std::array<HelpEntry, N> entries{};
             std::size_t              i = 0;
@@ -151,8 +170,9 @@ namespace reopts {
         }
     } // namespace detail
 
-    /// Compose the full help message for `Struct` as understood by `Style`.
+    /// Compose the full help message for `T` as understood by `Style`.
     ///
+    /// `T` is a struct or a bare `std::variant` (optionally `optional`).
     /// `prog` is the program name as shown (pass `argv[0]` or a basename;
     /// never translated). `tr` maps each human msgid to its rendering; it sees only human
     /// sentences (blurb, descriptions, `Usage:`/`Options:`/`Arguments:`/
@@ -161,15 +181,13 @@ namespace reopts {
     /// library never couples to `gettext`); anything convertible to
     /// `std::string` goes (`string_view`, `const char*`, `std::string`).
     /// Runtime, allocates: the cold-path exception to zero-alloc. Renders
-    /// narrow text for every width. Sections are `Usage: prog [options]`
+    /// narrow text for every width. Struct sections are `Usage: prog [options]`
     /// `[<pos>...] [-- args...] [<alt|...>]`, then `Options:`, `Arguments:`,
     /// and `Commands:` (an index; recurse with `help_message<Alt>` per
-    /// alternative).
-    template <typename Struct, typename Style = GNUStyle, typename Translator = identity_translator>
+    /// alternative). Bare variants render `Usage: prog <alt|...>` plus the
+    /// `Commands:` index.
+    template <typename T, typename Style = GNUStyle, typename Translator = identity_translator>
     std::string help_message(std::string_view prog, Translator&& tr = Translator{}) {
-        static constexpr auto             entries = detail::describe_help<Struct, Style>();
-        static constexpr std::string_view blurb   = detail::help_of<^^Struct>();
-
         auto const t = [&](std::string_view msgid) -> std::string {
             if (msgid.empty()) {
                 return {};
@@ -179,143 +197,30 @@ namespace reopts {
             return std::string{tr(msgid)};
         };
 
-        bool const has_options = [&] {
-            for (auto const& e : entries) {
-                if (e.is_named() && !e.is_subcommand) {
-                    return true;
-                }
-            }
-            return false;
-        }();
-        // Spelling column, one string per entry, in declaration order.
-        std::array<std::string, entries.size()> spellings{};
-        static constexpr BasicLexerConfig<char> cfg = Style::template lexer_config<char>();
-        std::string const                       long_prefix{cfg.long_prefix};
-        for (std::size_t i = 0; i < entries.size(); ++i) {
-            auto const& e = entries[i];
-            if (e.is_span) {
-                spellings[i] = "[" + std::string{cfg.trailing_delimiter} + " args...]";
-            } else if (e.is_named()) {
-                std::string s;
-                auto const  add = [&](std::string token) {
-                    if (!s.empty()) {
-                        s += ", ";
-                    }
-                    if (e.takes_value) {
-                        token += " <value>";
-                    }
-                    s += token;
-                };
-                if (cfg.short_prefix != char{}) {
-                    for (char c : e.short_names) {
-                        add(std::string{cfg.short_prefix} + c);
-                    }
-                }
-                add(long_prefix + std::string{e.name});
-                for (auto const& a : e.alt_names) {
-                    add(long_prefix + std::string{a});
-                }
-                if (!e.negated_name.empty()) {
-                    if (!s.empty()) {
-                        s += ", ";
-                    }
-                    // Negated forms never take a value: no placeholder.
-                    s += long_prefix + std::string{e.negated_name};
-                }
-                spellings[i] = s;
+        using Variant = typename detail::subcommand_variant_of<T>::type;
+        if constexpr (detail::is_variant<Variant>::value) {
+            static_assert(
+                detail::variant_names_valid<Style, Variant>(),
+                detail::variant_names_msg<Style, Variant>()
+            );
+            static constexpr auto cmds = detail::describe_variant_subcommands<Variant, Style>();
+            static_assert(cmds.size() > 0, "subcommand slot with no alternatives");
+            static constexpr std::string_view usage = detail::variant_usage<Variant, Style>();
+            static constexpr std::string_view blurb = detail::help_of<^^Variant>();
+            std::string                       out;
+            out += t("Usage:");
+            out += ' ';
+            out += prog;
+            if constexpr (detail::is_optional<T>::value) {
+                out += " [<" + std::string{usage} + ">]";
             } else {
-                spellings[i] = "<" + std::string{e.positional_label} + ">";
+                out += " <" + std::string{usage} + ">";
             }
-        }
-
-        std::size_t width = 0;
-        for (auto const& s : spellings) {
-            width = width < s.size() ? s.size() : width;
-        }
-
-        std::string out;
-        out += t("Usage:");
-        out += ' ';
-        out += prog;
-        if (has_options) {
-            out += " [options]";
-        }
-        for (auto const& e : entries) {
-            if (e.is_positional()) {
-                out += e.is_required ? " <" + std::string{e.positional_label} + ">" :
-                                       " [<" + std::string{e.positional_label} + ">]";
-            }
-        }
-        for (auto const& e : entries) {
-            if (e.is_span) {
-                out += " [" + std::string{cfg.trailing_delimiter} + " args...]";
-            }
-        }
-        if constexpr (detail::has_subcommand_member<Struct>()) {
-            static constexpr std::string_view usage = detail::subcommand_usage<Struct, Style>();
-            bool                              sub_required = false;
-            for (auto const& e : entries) {
-                if (e.is_subcommand) {
-                    sub_required = e.is_required;
-                }
-            }
-            out +=
-                sub_required ? " <" + std::string{usage} + ">" : " [<" + std::string{usage} + ">]";
-        }
-        out += '\n';
-        if (!blurb.empty()) {
-            out += t(blurb);
             out += '\n';
-        }
-
-        auto const section = [&](std::string_view header, bool named) {
-            bool any = false;
-            for (auto const& e : entries) {
-                if (e.is_subcommand) {
-                    continue;
-                }
-                any = any || (named ? e.is_named() : (e.is_positional() || e.is_span));
-            }
-            if (!any) {
-                return;
-            }
-            out += t(header);
-            out += '\n';
-            for (std::size_t i = 0; i < entries.size(); ++i) {
-                auto const& e = entries[i];
-                if (e.is_subcommand || (named ? !e.is_named() : (e.is_named()))) {
-                    continue;
-                }
-                std::string line = "  " + spellings[i];
-                std::string desc = t(e.help);
-                if (e.is_required) {
-                    if (!desc.empty()) {
-                        desc += ' ';
-                    }
-                    desc += t("(required)");
-                }
-                if (e.repeating) {
-                    if (!desc.empty()) {
-                        desc += ' ';
-                    }
-                    desc += t("(repeatable)");
-                }
-                if (!desc.empty()) {
-                    line += std::string(width - spellings[i].size(), ' ');
-                    line += "  " + desc;
-                }
-                out += line;
+            if (!blurb.empty()) {
+                out += t(blurb);
                 out += '\n';
             }
-        };
-        section("Options:", true);
-        section("Arguments:", false);
-        // Subcommands recurse the same way parsing does: each alternative
-        // renders via its own `help_message<Alt>("prog sub")`; here just the
-        // index with blurbs.
-        if constexpr (detail::has_subcommand_member<Struct>()) {
-            static constexpr auto cmds = detail::describe_subcommands<Struct, Style>();
-            static_assert(cmds.size() > 0, "subcommand slot with no alternatives");
             out                += t("Commands:");
             out                += '\n';
             std::size_t cwidth  = 0;
@@ -332,8 +237,167 @@ namespace reopts {
                 out += line;
                 out += '\n';
             }
+            return out;
+        } else {
+            static constexpr auto             entries = detail::describe_help<T, Style>();
+            static constexpr std::string_view blurb   = detail::help_of<^^T>();
+
+            bool const has_options = [&] {
+                for (auto const& e : entries) {
+                    if (e.is_named() && !e.is_subcommand) {
+                        return true;
+                    }
+                }
+                return false;
+            }();
+            // Spelling column, one string per entry, in declaration order.
+            std::array<std::string, entries.size()> spellings{};
+            static constexpr BasicLexerConfig<char> cfg = Style::template lexer_config<char>();
+            std::string const                       long_prefix{cfg.long_prefix};
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                auto const& e = entries[i];
+                if (e.is_span) {
+                    spellings[i] = "[" + std::string{cfg.trailing_delimiter} + " args...]";
+                } else if (e.is_named()) {
+                    std::string s;
+                    auto const  add = [&](std::string token) {
+                        if (!s.empty()) {
+                            s += ", ";
+                        }
+                        if (e.takes_value) {
+                            token += " <value>";
+                        }
+                        s += token;
+                    };
+                    if (cfg.short_prefix != char{}) {
+                        for (char c : e.short_names) {
+                            add(std::string{cfg.short_prefix} + c);
+                        }
+                    }
+                    add(long_prefix + std::string{e.name});
+                    for (auto const& a : e.alt_names) {
+                        add(long_prefix + std::string{a});
+                    }
+                    if (!e.negated_name.empty()) {
+                        if (!s.empty()) {
+                            s += ", ";
+                        }
+                        // Negated forms never take a value: no placeholder.
+                        s += long_prefix + std::string{e.negated_name};
+                    }
+                    spellings[i] = s;
+                } else {
+                    spellings[i] = "<" + std::string{e.positional_label} + ">";
+                }
+            }
+
+            std::size_t width = 0;
+            for (auto const& s : spellings) {
+                width = width < s.size() ? s.size() : width;
+            }
+
+            std::string out;
+            out += t("Usage:");
+            out += ' ';
+            out += prog;
+            if (has_options) {
+                out += " [options]";
+            }
+            for (auto const& e : entries) {
+                if (e.is_positional()) {
+                    out += e.is_required ? " <" + std::string{e.positional_label} + ">" :
+                                           " [<" + std::string{e.positional_label} + ">]";
+                }
+            }
+            for (auto const& e : entries) {
+                if (e.is_span) {
+                    out += " [" + std::string{cfg.trailing_delimiter} + " args...]";
+                }
+            }
+            if constexpr (detail::has_subcommand_member<T>()) {
+                static constexpr std::string_view usage = detail::subcommand_usage<T, Style>();
+                bool                              sub_required = false;
+                for (auto const& e : entries) {
+                    if (e.is_subcommand) {
+                        sub_required = e.is_required;
+                    }
+                }
+                out += sub_required ? " <" + std::string{usage} + ">" :
+                                      " [<" + std::string{usage} + ">]";
+            }
+            out += '\n';
+            if (!blurb.empty()) {
+                out += t(blurb);
+                out += '\n';
+            }
+
+            auto const section = [&](std::string_view header, bool named) {
+                bool any = false;
+                for (auto const& e : entries) {
+                    if (e.is_subcommand) {
+                        continue;
+                    }
+                    any = any || (named ? e.is_named() : (e.is_positional() || e.is_span));
+                }
+                if (!any) {
+                    return;
+                }
+                out += t(header);
+                out += '\n';
+                for (std::size_t i = 0; i < entries.size(); ++i) {
+                    auto const& e = entries[i];
+                    if (e.is_subcommand || (named ? !e.is_named() : (e.is_named()))) {
+                        continue;
+                    }
+                    std::string line = "  " + spellings[i];
+                    std::string desc = t(e.help);
+                    if (e.is_required) {
+                        if (!desc.empty()) {
+                            desc += ' ';
+                        }
+                        desc += t("(required)");
+                    }
+                    if (e.repeating) {
+                        if (!desc.empty()) {
+                            desc += ' ';
+                        }
+                        desc += t("(repeatable)");
+                    }
+                    if (!desc.empty()) {
+                        line += std::string(width - spellings[i].size(), ' ');
+                        line += "  " + desc;
+                    }
+                    out += line;
+                    out += '\n';
+                }
+            };
+            section("Options:", true);
+            section("Arguments:", false);
+            // Subcommands recurse the same way parsing does: each alternative
+            // renders via its own `help_message<Alt>("prog sub")`; here just the
+            // index with blurbs.
+            if constexpr (detail::has_subcommand_member<T>()) {
+                static constexpr auto cmds = detail::describe_subcommands<T, Style>();
+                static_assert(cmds.size() > 0, "subcommand slot with no alternatives");
+                out                += t("Commands:");
+                out                += '\n';
+                std::size_t cwidth  = 0;
+                for (auto const& c : cmds) {
+                    cwidth = cwidth < c.spelling.size() ? c.spelling.size() : cwidth;
+                }
+                for (auto const& c : cmds) {
+                    std::string line = "  " + std::string{c.spelling};
+                    std::string desc = t(c.help);
+                    if (!desc.empty()) {
+                        line += std::string(cwidth - c.spelling.size(), ' ');
+                        line += "  " + desc;
+                    }
+                    out += line;
+                    out += '\n';
+                }
+            }
+            return out;
         }
-        return out;
     }
 
 } // namespace reopts

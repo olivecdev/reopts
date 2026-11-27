@@ -310,4 +310,20 @@ int main() {
         expect(res->prog == L"tool");
         expect(std::holds_alternative<Put>(res->value.cmd));
     };
+
+    "bare_variant_help_lists_commands"_test = [] {
+        std::string m     = reopts::help_message<Cmds>("tool");
+        std::string first = m.substr(0, m.find('\n'));
+        expect(first == "Usage: tool <add|remove>");
+        expect(contains(m, "Commands:\n"));
+        expect(contains(m, "remove, rm"));
+        expect(contains(m, "Remove things."));
+    };
+
+    "bare_optional_variant_help_brackets_usage"_test = [] {
+        std::string m     = reopts::help_message<OptCmds>("tool");
+        std::string first = m.substr(0, m.find('\n'));
+        expect(first == "Usage: tool [<add|remove>]");
+        expect(contains(m, "Commands:\n"));
+    };
 }
