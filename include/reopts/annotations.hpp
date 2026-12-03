@@ -65,6 +65,15 @@ namespace reopts {
         char fmt[64];
     };
 
+    /// Remainder marker for a member capturing every argv element from the
+    /// first unrecognized positional onward as `std::span<Char const* const>`.
+    /// The span borrows contiguously to the end of argv with no allocation;
+    /// a leading `--` is consumed, inner `--` tokens stay in the span.
+    struct RemainderTag {};
+
+    /// Spelling for `[[=RemainderTag]]` remainder members.
+    static constexpr auto Remainder = RemainderTag{};
+
     /// Help text for a member or the struct itself, e.g.
     /// `[[=reopts::Help{"repeatable include path"}]]` or
     /// `struct [[=reopts::Help{"does things"}]] Tool {...};`.

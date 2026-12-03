@@ -53,11 +53,14 @@ namespace reopts {
             bool                              takes_value;
             bool                              repeating;
             bool                              is_span;
+            bool                              is_remainder;
             bool                              is_subcommand;
 
             constexpr bool is_named() const { return !name.empty(); }
 
-            constexpr bool is_positional() const { return name.empty() && !is_span; }
+            constexpr bool is_positional() const {
+                return name.empty() && !is_span && !is_remainder;
+            }
         };
 
         // One subcommand row: primary name plus type-level aliases, joined
@@ -163,6 +166,7 @@ namespace reopts {
                     .takes_value      = spec.takes_value,
                     .repeating        = spec.repeating,
                     .is_span          = spec.is_span,
+                    .is_remainder     = spec.is_remainder,
                     .is_subcommand    = spec.is_subcommand,
                 };
             }
@@ -256,7 +260,9 @@ namespace reopts {
             std::string const                       long_prefix{cfg.long_prefix};
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 auto const& e = entries[i];
-                if (e.is_span) {
+                if (e.is_remainder) {
+                    spellings[i] = "[<args...>]";
+                } else if (e.is_span) {
                     spellings[i] = "[" + std::string{cfg.trailing_delimiter} + " args...]";
                 } else if (e.is_named()) {
                     std::string s;
@@ -313,6 +319,9 @@ namespace reopts {
                 if (e.is_span) {
                     out += " [" + std::string{cfg.trailing_delimiter} + " args...]";
                 }
+                if (e.is_remainder) {
+                    out += " [<args...>]";
+                }
             }
             if constexpr (detail::has_subcommand_member<T>()) {
                 static constexpr std::string_view usage = detail::subcommand_usage<T, Style>();
@@ -337,7 +346,8 @@ namespace reopts {
                     if (e.is_subcommand) {
                         continue;
                     }
-                    any = any || (named ? e.is_named() : (e.is_positional() || e.is_span));
+                    any = any || (named ? e.is_named() :
+                                          (e.is_positional() || e.is_span || e.is_remainder));
                 }
                 if (!any) {
                     return;

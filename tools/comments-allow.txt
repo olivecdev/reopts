@@ -1,10 +1,3 @@
-## Allowed comment prose for reopts (tools/check-comments.sh).
-##
-## Every `//` note and `#` sentence not covered by a marked kind
-## (`///`, `// constraints:`, SPDX, directives, art/blank, `/*tag*/`)
-## must appear here verbatim (leading indent stripped). Reviewed in
-## phases 1-9; append new lines to allow more, keep LC_ALL=C sorted.
-// (ADR-006).
 # -freflection for the engine; sanitizers always on, coverage comes
 # ARCH_INDEPENDENT avoids multiarch mismatch).
 # CPS package export; see docs/packaging.md for the dual-export rationale.
@@ -19,6 +12,13 @@
 # Version file for `find_package(reopts <version> CONFIG)` (header-only:
 # below stays as backstop for direct configures on reflection-less toolchains.
 # from the compiler wrapper (afl-g++-fast) when used.
+##
+## (`///`, `// constraints:`, SPDX, directives, art/blank, `/*tag*/`)
+## Allowed comment prose for reopts (tools/check-comments.sh).
+## Every `//` note and `#` sentence not covered by a marked kind
+## must appear here verbatim (leading indent stripped). Reviewed in
+## phases 1-9; append new lines to allow more, keep LC_ALL=C sorted.
+// (ADR-006).
 // (`-aIx` → `a`, `I="x"`). `=` binds to exactly one
 // (`-n=5` is fine; `-an=5` is not).
 // (`ShowStatus` → `show-status`). Immortal narrow storage, same
@@ -175,6 +175,7 @@
 // Struct blurb (member payloads are checked in make_spec
 // Struct blurb: at most one Help, no embedded NUL (member
 // Struct-level blurb from `struct [[=Help{"..."}]] S {...};`.
+// Structural routing: subcommand slot first, then remainder, then
 // Structural routing: subcommand slot first, then span, then the
 // Style comparator for the erased loop, chosen constevally per parse;
 // Sub-second inputs need an explicit Format with fraction
@@ -210,6 +211,7 @@
 // Tokenizing engine (internal): tokens, argv/cmdline lexers, raw argv
 // Trailing-delimiter handling mirrors BasicLexer: swallow the
 // True for `[[=Explicit]]` bools: singles/longs accept values, but
+// True for remainder members capturing every argv element from
 // True for span members capturing the `--` remainder. Such specs
 // True for the subcommand slot (`std::variant<...>` member). Such
 // True for the subcommand slot: a `std::variant<...>` member (or
@@ -428,6 +430,7 @@
 // magnitude with `-` is still zero). Only floating `Rep` uses the
 // makes the subcommand itself optional); unwrap one optional layer to
 // match the table. A bare number carries no unit (`bare` set — the
+// match; the span is assigned directly post-parse.
 // matcher so a case-only collision under a folding style still fails
 // matches and empty spec spellings are skipped outright.
 // matter (`-v` vs `--v` are different spellings), matched exactly.
@@ -519,6 +522,7 @@
 // source's buffer.
 // spaced-value lookahead, func call, seen marking. Single
 // span it must come last — and it crowds out anything else that
+// span, then the positional/named split.
 // specialization wins over every built-in rule below.
 // specs never match a flag (the slot has no spellings of its own);
 // spelling instead of pointing at the library. Each builder is
@@ -555,6 +559,7 @@
 // the first NUL means truncation. Embedded NULs and control characters in
 // the first pass runs first.
 // the first positional token dispatches instead, and the remainder
+// the first unrecognized positional onward. Such specs never
 // the lexer: the first argv element equal to the trailing delimiter.
 // the marker above).
 // the parser re-lexes this as the subcommand's own cmdline.

@@ -220,6 +220,42 @@ namespace reopts {
             }
         }
 
+        consteval bool is_remainder_annotation(std::meta::info member) {
+            return std::meta::annotations_of_with_type(member, ^^RemainderTag).size() > 0;
+        }
+
+        template <std::meta::info Member, typename Char>
+        consteval bool member_is_remainder_span() {
+            return is_remainder_annotation(Member) &&
+                   is_trailing_span<typename[:type_of(Member):], Char>::value;
+        }
+
+        template <std::meta::info Member, typename Char, bool ForHelp>
+        consteval bool remainder_member_for() {
+            if constexpr (ForHelp) {
+                return member_is_remainder_span<Member, char>() ||
+                       member_is_remainder_span<Member, wchar_t>();
+            } else {
+                return member_is_remainder_span<Member, Char>();
+            }
+        }
+
+        template <std::meta::info Member, typename Char>
+        consteval bool member_is_plain_span() {
+            return member_is_trailing_span<Member, Char>() && !is_remainder_annotation(Member);
+        }
+
+        template <std::meta::info Member>
+        consteval std::string remainder_shape_msg() {
+            return std::string("reopts: member '") + target_tag<Member>() +
+                   std::string(
+                       "' cannot capture the remainder: annotate exactly one member with "
+                       "`[[=reopts::Remainder]]` of type `std::span<char const* const>` "
+                       "(dynamic extent) for char parsing or "
+                       "`std::span<wchar_t const* const>` for wchar_t parsing"
+                   );
+        }
+
         /// Presence-only flag detection: plain `bool` or `std::optional<bool>`.
         /// Other types (including `std::vector<bool>`) are value params.
         template <typename T>
@@ -465,6 +501,10 @@ namespace reopts {
             // never match (empty name, skipped in positional fill); the span
             // is assigned directly post-parse.
             bool                              is_span;
+            // True for remainder members capturing every argv element from
+            // the first unrecognized positional onward. Such specs never
+            // match; the span is assigned directly post-parse.
+            bool                              is_remainder;
             // True for the subcommand slot (`std::variant<...>` member). Such
             // specs never match a flag (the slot has no spellings of its own);
             // the first positional token dispatches instead, and the remainder
@@ -684,7 +724,8 @@ namespace reopts {
             );
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
-                    !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member),
+                    !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
+                    !is_remainder_annotation(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -697,6 +738,7 @@ namespace reopts {
                 .explicit_bool    = false,
                 .negated_name     = std::string_view{},
                 .is_span          = true,
+                .is_remainder     = false,
                 .is_subcommand    = false,
                 .repeating        = false,
                 .positional_label = std::string_view{},
@@ -743,6 +785,7 @@ namespace reopts {
                     .explicit_bool    = false,
                     .negated_name     = std::string_view{},
                     .is_span          = false,
+                    .is_remainder     = false,
                     .is_subcommand    = false,
                     .repeating        = is_vector<MemberType>::value,
                     .positional_label = cli_name_of<Style, Member>(),
@@ -771,6 +814,7 @@ namespace reopts {
                     .negated_name =
                         negatable ? negated_cli_name_of<Style, Member>() : std::string_view{},
                     .is_span          = false,
+                    .is_remainder     = false,
                     .is_subcommand    = false,
                     .repeating        = is_vector<MemberType>::value,
                     .positional_label = std::string_view{},
@@ -809,6 +853,7 @@ namespace reopts {
                 .explicit_bool    = false,
                 .negated_name     = std::string_view{},
                 .is_span          = false,
+                .is_remainder     = false,
                 .is_subcommand    = true,
                 .repeating        = false,
                 .positional_label = std::string_view{},
@@ -819,10 +864,48 @@ namespace reopts {
         template <
             typename Struct, typename Style, std::meta::info Member, typename Char,
             bool ForHelp = false>
-        consteval BasicParamSpec<Char> make_spec_sub(std::false_type /*is_subcommand*/) {
+        consteval BasicParamSpec<Char> make_spec_rem(std::true_type /*is_remainder*/) {
+            static_assert(
+                !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
+                    !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
+                    !has_format(Member),
+                "remainder members capture the trailing argv and take no annotations"
+            );
+            return BasicParamSpec<Char>{
+                .name             = std::string_view{},
+                .short_names      = std::string_view{},
+                .alt_names        = {},
+                .is_required      = false,
+                .is_counter       = false,
+                .takes_value      = false,
+                .explicit_bool    = false,
+                .negated_name     = std::string_view{},
+                .is_span          = false,
+                .is_remainder     = true,
+                .is_subcommand    = false,
+                .repeating        = false,
+                .positional_label = std::string_view{},
+                .func             = &assign_span_capture<Struct, Member, Char>,
+            };
+        }
+
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
+        consteval BasicParamSpec<Char> make_spec_rem(std::false_type /*is_remainder*/) {
             constexpr bool span_member = span_member_for<Member, Char, ForHelp>();
             return make_spec_for<Struct, Style, Member, Char, ForHelp>(
                 std::bool_constant<span_member>{}
+            );
+        }
+
+        template <
+            typename Struct, typename Style, std::meta::info Member, typename Char,
+            bool ForHelp = false>
+        consteval BasicParamSpec<Char> make_spec_sub(std::false_type /*is_subcommand*/) {
+            constexpr bool remainder_member = remainder_member_for<Member, Char, ForHelp>();
+            return make_spec_rem<Struct, Style, Member, Char, ForHelp>(
+                std::bool_constant<remainder_member>{}
             );
         }
 
@@ -913,11 +996,16 @@ namespace reopts {
             // A span-typed member must be a usable trailing span for this
             // caller (ADR-004).
             static_assert(
-                !is_span_like<MemberType>::value || span_member_for<Member, Char, ForHelp>(),
+                !is_span_like<MemberType>::value || span_member_for<Member, Char, ForHelp>() ||
+                    is_remainder_annotation(Member),
                 span_shape_msg<Member>()
             );
-            // Structural routing: subcommand slot first, then span, then the
-            // positional/named split.
+            static_assert(
+                !is_remainder_annotation(Member) || remainder_member_for<Member, Char, ForHelp>(),
+                remainder_shape_msg<Member>()
+            );
+            // Structural routing: subcommand slot first, then remainder, then
+            // span, then the positional/named split.
             return make_spec_sub<Struct, Style, Member, Char, ForHelp>(
                 std::bool_constant<member_is_subcommand<Member>()>{}
             );
@@ -1077,7 +1165,7 @@ namespace reopts {
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
             bool found = false;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, Char>()) {
+                if constexpr (member_is_plain_span<m, Char>()) {
                     found = true;
                 }
             }
@@ -1093,7 +1181,7 @@ namespace reopts {
                 std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
             std::size_t count = 0;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, Char>()) {
+                if constexpr (member_is_plain_span<m, Char>()) {
                     ++count;
                 }
             }
@@ -1101,7 +1189,7 @@ namespace reopts {
                 throw "reopts structs support at most one span member";
             }
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, Char>()) {
+                if constexpr (member_is_plain_span<m, Char>()) {
                     return m;
                 }
             }
@@ -1119,7 +1207,61 @@ namespace reopts {
             bool        any      = false;
             std::size_t i        = 0;
             template for (constexpr auto m : members) {
-                if constexpr (member_is_trailing_span<m, Char>()) {
+                if constexpr (member_is_plain_span<m, Char>()) {
+                    span_idx = i;
+                    any      = true;
+                }
+                ++i;
+            }
+            return !any || span_idx + 1 == members.size();
+        }
+
+        template <typename Struct, typename Char>
+        consteval bool has_remainder_member() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            bool found = false;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_remainder_span<m, Char>()) {
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        template <typename Struct, typename Char>
+        consteval std::meta::info remainder_member_of() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t count = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_remainder_span<m, Char>()) {
+                    ++count;
+                }
+            }
+            if (count != 1) {
+                throw "reopts structs support at most one remainder member";
+            }
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_remainder_span<m, Char>()) {
+                    return m;
+                }
+            }
+            throw "unreachable: remainder member counted but not found";
+        }
+
+        template <typename Struct, typename Char>
+        consteval bool remainder_member_is_last() {
+            static constexpr auto ctx = std::meta::access_context::current();
+            static constexpr auto members =
+                std::define_static_array(std::meta::nonstatic_data_members_of(^^Struct, ctx));
+            std::size_t span_idx = 0;
+            bool        any      = false;
+            std::size_t i        = 0;
+            template for (constexpr auto m : members) {
+                if constexpr (member_is_remainder_span<m, Char>()) {
                     span_idx = i;
                     any      = true;
                 }
@@ -1176,7 +1318,8 @@ namespace reopts {
             // the positional fill) could never receive a value.
             bool repeating_seen = false;
             for (std::size_t i = 0; i < N; ++i) {
-                bool fillable = specs[i].is_positional() && !specs[i].is_span;
+                bool fillable =
+                    specs[i].is_positional() && !specs[i].is_span && !specs[i].is_remainder;
                 if (fillable && repeating_seen) {
                     return true;
                 }
@@ -1193,7 +1336,7 @@ namespace reopts {
         template <typename Char, std::size_t N>
         consteval bool has_fillable_positional(std::array<BasicParamSpec<Char>, N> const& specs) {
             for (std::size_t i = 0; i < N; ++i) {
-                if (specs[i].is_positional() && !specs[i].is_span) {
+                if (specs[i].is_positional() && !specs[i].is_span && !specs[i].is_remainder) {
                     return true;
                 }
             }
@@ -1216,11 +1359,11 @@ namespace reopts {
             // errors but own no spellings; dispatch matches alternatives,
             // never the slot itself.
             for (std::size_t i = 0; i < N; ++i) {
-                if (specs[i].is_subcommand) {
+                if (specs[i].is_subcommand || specs[i].is_remainder) {
                     continue;
                 }
                 for (std::size_t j = i + 1; j < N; ++j) {
-                    if (specs[j].is_subcommand) {
+                    if (specs[j].is_subcommand || specs[j].is_remainder) {
                         continue;
                     }
                     if (spec_spellings_overlap<Style>(specs[i], specs[j])) {
@@ -1295,7 +1438,9 @@ namespace reopts {
         std::optional<BasicParseError<Char>> parse_loop(
             Lex lexer, std::span<detail::BasicParamSpec<Char> const> specs, void* aggregate,
             std::span<bool> seen, BasicLexerConfig<Char> cfg, std::size_t arg_count,
-            bool require_args, bool has_span, detail::SubcommandDispatch<Char> dispatch_subcommand,
+            bool require_args, bool has_span, bool has_remainder,
+            std::span<Char const* const> raw_args, std::span<Char const* const>* remainder_out,
+            detail::SubcommandDispatch<Char> dispatch_subcommand,
             bool (*names_equal)(std::string_view, std::basic_string_view<Char>)
         ) {
             // The top-level invocation needs at least the program name, but
@@ -1628,6 +1773,23 @@ namespace reopts {
                         }
                         break;
                     }
+                    if (has_remainder) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicLexer<Char>>) {
+                            std::size_t consumed = raw_args.size() - it.remaining_args().size() - 1;
+                            if (remainder_out != nullptr) {
+                                *remainder_out = raw_args.subspan(consumed);
+                            }
+                            for (std::size_t i = 0; i < specs.size(); ++i) {
+                                if (specs[i].is_remainder) {
+                                    seen[i] = true;
+                                }
+                            }
+                            break;
+                        }
+                        return BasicParseError<Char>{
+                            ParseErrc::TrailingArgsNotSupported, raw_whole()
+                        };
+                    }
                     if (has_span) {
                         // The `--` remainder belongs to the span member,
                         // borrowed as one contiguous subspan post-parse. The
@@ -1645,7 +1807,8 @@ namespace reopts {
                     }
                     std::size_t idx = specs.size();
                     for (std::size_t i = 0; i < specs.size(); ++i) {
-                        if (specs[i].is_positional() && !specs[i].is_span && !seen[i]) {
+                        if (specs[i].is_positional() && !specs[i].is_span &&
+                            !specs[i].is_remainder && !seen[i]) {
                             idx = i;
                             break;
                         }
@@ -1711,7 +1874,8 @@ namespace reopts {
 
         template <typename Struct, typename Style, typename Char, typename Lex>
         std::expected<Struct, BasicParseError<Char>> parse_struct_impl(
-            Lex lexer, std::size_t arg_count, BasicLexerConfig<Char> cfg, bool require_args
+            Lex lexer, std::span<Char const* const> raw_args, std::size_t arg_count,
+            BasicLexerConfig<Char> cfg, bool require_args
         ) {
             static constexpr auto specs = detail::describe_params<Struct, Style, Char>();
             static_assert(
@@ -1768,10 +1932,35 @@ namespace reopts {
             static_assert(
                 !detail::has_subcommand_member<Struct>() ||
                     (!detail::has_span_member<Struct, Char>() &&
+                     !detail::has_remainder_member<Struct, Char>() &&
                      !detail::has_fillable_positional(specs)),
                 "A subcommand variant owns the trailing remainder: no span member and "
                 "no top-level positionals alongside it (the first positional token is "
                 "the subcommand name)"
+            );
+            static_assert(
+                detail::remainder_member_is_last<Struct, Char>(),
+                "Remainder members capture the trailing argv and must be "
+                "the last member of the struct"
+            );
+            static_assert(
+                !(detail::has_span_member<Struct, Char>() &&
+                  detail::has_remainder_member<Struct, Char>()),
+                "A struct captures at most one trailing span: a plain `--` span "
+                "member and a remainder member cannot coexist"
+            );
+            static_assert(
+                !(detail::has_subcommand_member<Struct>() &&
+                  detail::has_remainder_member<Struct, Char>()),
+                "A subcommand variant owns the trailing remainder: no remainder "
+                "member alongside it"
+            );
+            static_assert(
+                !detail::has_remainder_member<Struct, Char>() ||
+                    !detail::has_fillable_positional(specs),
+                "A remainder member owns the trailing argv: no top-level "
+                "positionals alongside it (the first positional token starts "
+                "the remainder)"
             );
             // Per-struct remainder after erasure: the specs table (consteval
             // above), the aggregate, and the subcommand hook when the struct
@@ -1783,17 +1972,22 @@ namespace reopts {
             if constexpr (detail::has_subcommand_member<Struct>()) {
                 dispatch = &detail::dispatch_subcommand_slot<Struct, Style, Char>;
             }
+            std::span<Char const* const> remainder{};
             if (auto err = detail::parse_loop<Char, Lex>(
                     lexer,
                     std::span<detail::BasicParamSpec<Char> const>{specs.data(), specs.size()},
                     &result, std::span<bool>{seen.data(), seen.size()}, cfg, arg_count,
                     require_args && detail::has_required_params(specs),
-                    detail::has_span_member<Struct, Char>(), dispatch,
+                    detail::has_span_member<Struct, Char>(),
+                    detail::has_remainder_member<Struct, Char>(), raw_args, &remainder, dispatch,
                     detail::select_names_equal<Style, Char>()
                 )) {
                 return std::expected<Struct, BasicParseError<Char>>(
                     std::unexpect, err->code, err->argv
                 );
+            }
+            if constexpr (detail::has_remainder_member<Struct, Char>()) {
+                result.[:detail::remainder_member_of<Struct, Char>():] = remainder;
             }
             return result;
         }
@@ -1830,7 +2024,7 @@ namespace reopts {
                 }
             }
             auto result = detail::parse_struct_impl<Struct, Style, Char>(
-                detail::BasicLexer<Char>{args, cfg}, args.size(), cfg, require_args
+                detail::BasicLexer<Char>{args, cfg}, args, args.size(), cfg, require_args
             );
             if (result.has_value()) {
                 if constexpr (detail::has_span_member<Struct, Char>()) {
@@ -1861,7 +2055,7 @@ namespace reopts {
                 ++n;
             }
             return detail::parse_struct_impl<Struct, Style, Char>(
-                detail::BasicCmdlineLexer<Char>{cmdline, cfg}, n, cfg, require_args
+                detail::BasicCmdlineLexer<Char>{cmdline, cfg}, {}, n, cfg, require_args
             );
         }
 
@@ -2155,5 +2349,65 @@ namespace reopts {
             }
             return Parsed<T, Char>{std::move(*result), prog};
         }
+    }
+
+    /// Staged parse without prog stripping: parses every element of `args`
+    /// as an argument. Use after a `[[=Remainder]]` member to parse the
+    /// borrowed remainder span with a second parser, possibly under another
+    /// style. Structs parse as usual; bare variants dispatch on the first
+    /// token. Empty input with no required params succeeds; otherwise it is
+    /// `NoArguments` or `MissingRequiredParam` per the usual rules. Zero
+    /// allocation on the success path for non-owning members.
+    template <typename T, typename Style = GNUStyle, typename Char>
+    std::expected<T, BasicParseError<Char>> parse_args(
+        std::span<Char const* const> args,
+        BasicLexerConfig<Char>       cfg = Style::template lexer_config<Char>()
+    ) {
+        static_assert(std::is_class_v<T>, "parse_args() takes a struct or a variant");
+        using V = typename detail::subcommand_variant_of<T>::type;
+        if constexpr (detail::is_variant<V>::value) {
+            if (args.empty()) {
+                if constexpr (detail::is_optional<T>::value) {
+                    return T{};
+                } else {
+                    return std::expected<T, BasicParseError<Char>>(
+                        std::unexpect, ParseErrc::MissingRequiredParam,
+                        std::basic_string_view<Char>{}
+                    );
+                }
+            }
+            auto matched = detail::parse_variant_alt<V, Style, Char>(
+                std::basic_string_view<Char>{args[0]}, args.subspan(1), cfg
+            );
+            if (!matched) {
+                return std::expected<T, BasicParseError<Char>>(
+                    std::unexpect, matched.error().code, matched.error().argv
+                );
+            }
+            if constexpr (detail::is_optional<T>::value) {
+                return T{std::move(*matched)};
+            } else {
+                return T{std::move(*matched)};
+            }
+        } else {
+            return detail::parse_struct<T, Style, Char>(args, cfg);
+        }
+    }
+
+    /// `argc`/`argv` form of `parse_args`: parses every element with no prog
+    /// stripping. `Char` deduces from `argv`.
+    template <typename T, typename Style = GNUStyle, typename Char>
+    std::expected<T, BasicParseError<Char>> parse_args(
+        int argc, Char const* const* argv,
+        BasicLexerConfig<Char> cfg = Style::template lexer_config<Char>()
+    ) {
+        if (argc < 0 || argv == nullptr) {
+            return std::expected<T, BasicParseError<Char>>(
+                std::unexpect, ParseErrc::NoArguments, std::basic_string_view<Char>{}
+            );
+        }
+        return parse_args<T, Style, Char>(
+            std::span<Char const* const>{argv, static_cast<std::size_t>(argc)}, cfg
+        );
     }
 } // namespace reopts
