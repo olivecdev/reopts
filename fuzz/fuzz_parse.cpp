@@ -91,6 +91,17 @@ namespace {
         friend bool operator==(PsTool const&, PsTool const&) = default;
     };
 
+    struct RemainderArgs {
+        std::optional<std::string>                           repo;
+        [[= reopts::Remainder]] std::span<char const* const> rest;
+
+        friend bool operator==(RemainderArgs const& a, RemainderArgs const& b) {
+            bool rest_equal = a.rest.size() == b.rest.size() &&
+                              std::equal(a.rest.begin(), a.rest.end(), b.rest.begin());
+            return a.repo == b.repo && rest_equal;
+        }
+    };
+
     [[noreturn]]
     void fail(char const* what) {
         std::fprintf(stderr, "INVARIANT FAILED: %s\n", what);
@@ -126,6 +137,25 @@ namespace {
         (void)outcomes_agree();
     }
 
+    template <typename T, typename Style, typename Char>
+    void check_parse_args_deterministic(std::span<Char const* const> args) {
+        auto first_parse  = reopts::parse_args<T, Style, Char>(args);
+        auto second_parse = reopts::parse_args<T, Style, Char>(args);
+        if (first_parse.has_value() != second_parse.has_value()) {
+            fail("nondeterministic parse_args success");
+        }
+        if (!first_parse.has_value()) {
+            if (first_parse.error().code != second_parse.error().code ||
+                first_parse.error().argv != second_parse.error().argv) {
+                fail("nondeterministic parse_args error");
+            }
+            return;
+        }
+        if (!(*first_parse == *second_parse)) {
+            fail("nondeterministic parse_args value");
+        }
+    }
+
     void run_bytes(unsigned char const* data, unsigned long size) {
         if (size > 16384) {
             size = 16384;
@@ -155,6 +185,8 @@ namespace {
         check_deterministic<PsArgs, reopts::PowerShellStyle>(args);
         check_deterministic<GnuTool, reopts::GNUStyle>(args);
         check_deterministic<PsTool, reopts::PowerShellStyle>(args);
+        check_deterministic<RemainderArgs, reopts::GNUStyle>(args);
+        check_parse_args_deterministic<RemainderArgs, reopts::GNUStyle>(args);
 
         std::string_view cmdline{reinterpret_cast<char const*>(data), size};
         if (auto pos = cmdline.find('\0'); pos != std::string_view::npos) {
