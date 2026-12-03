@@ -50,6 +50,7 @@ carries:
 | `is_counter` / `takes_value` / `explicit_bool` | presence-vs-value behavior |
 | `negated_name` | synthesized `--no-<name>` for `Negatable` |
 | `is_span` | `--`-remainder capture; never matches, assigned post-parse |
+| `is_remainder` | remainder capture (first positional onward); never matches, assigned post-parse |
 | `is_subcommand` | variant slot; never matches, dispatches instead |
 | `repeating` | vector: append, never mark seen (positionals keep consuming) |
 | `func` | `ParseErrc(*)(void*, string_view<Char>, bool)` — the store |
@@ -241,11 +242,11 @@ with a jump table was measured and rejected.
 
 | file | contains |
 |---|---|
-| `parser.hpp` top | `ParseErrc`, `BasicParseError`, `message`, `Parsed`, `parse_value` (1-arg), `parse()` ×3 |
-| `parser.hpp` detail | traits, `BasicParamSpec`, `assign_*`, `select_setter`/`select_names_equal`, `make_spec*`, validators, `SubcommandRemainder` + hook, `parse_loop`, impl wrapper, engine entries, `parse_variant_alt`, bare helpers |
+| `parser.hpp` top | `ParseErrc`, `BasicParseError`, `message`, `Parsed`, `parse_value` (1-arg), `parse()` ×3, `parse_args()` ×2 |
+| `parser.hpp` detail | traits, `BasicParamSpec`, `assign_*`, `select_setter`/`select_names_equal`, `make_spec*`, validators, `SubcommandRemainder` + hook, `parse_loop`, impl wrapper, engine entries, `parse_variant_alt`, bare helpers, remainder capture |
 | `chrono.hpp` | concept, 1-arg duration `parse_value` (+ literal convenience), 2-arg `parse_value`, `default_chrono_format`, suffix machinery, `format_of`, `assign_chrono` (+ wrappers), `is_chrono_v` opt-ins (recursive through `optional`/`vector`) |
 | `style.hpp` | `BasicLexerConfig`, `NamingStyle`/`CliStyle` (+`names_equal`), `GNUStyle`, `PowerShellStyle` |
-| `annotations.hpp` | the 8 user annotations, nothing else |
+| `annotations.hpp` | the 9 user annotations, nothing else |
 | `detail/lexer.hpp` | tokenizing engine (see `docs/lexer.md`) |
 | `detail/reflection.hpp` | shared consteval queries (names, alternates, subcommand enumeration) |
 | `detail/chunk_words_view.hpp` | cli-case word splitting |

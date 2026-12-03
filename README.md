@@ -113,6 +113,7 @@ are **required**; `std::optional`, `std::vector`, `bool`, and counters are optio
 | chrono date/time (`sys_days`, …) | `from_stream`, per-type default format (`Format` overrides) | `--date 2026-09-03` | **Yes** |
 | `[[=reopts::Pos]] T` | Positional (strict order) | `app src dst` | iff `T` required |
 | `std::span<const char* const>` | `--` remainder | `app -- a b` | No (empty) |
+| `[[=reopts::Remainder]] std::span<const char* const>` | Remainder (first positional onward) | `tyr add …` | No (empty) |
 | `std::variant<…>` member | Subcommand | `tool add …` | iff non-`optional` |
 
 Shorts (`-v`), aliases (`--verbose`), explicit values (`--sync=false`), and negation
@@ -133,7 +134,7 @@ lyra compile-time/runtime comparison.
 
 ## Annotations
 
-Eight structs in `reopts/annotations.hpp` — the whole user vocabulary:
+Nine structs in `reopts/annotations.hpp` — the whole user vocabulary:
 
 ```cpp
 struct Tool {
