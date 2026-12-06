@@ -275,8 +275,10 @@ namespace reopts {
                         if (e.takes_value) {
                             if (bare) {
                                 token += cfg.param_value_separator;
+                                token += "<value>";
+                            } else {
+                                token += " <value>";
                             }
-                            token += " <value>";
                         }
                         s += token;
                     };
@@ -478,8 +480,10 @@ namespace reopts {
                 if (e.takes_value) {
                     if (bare) {
                         token += cfg.param_value_separator;
+                        token += "<value>";
+                    } else {
+                        token += " <value>";
                     }
-                    token += " <value>";
                 }
                 s += token;
             };

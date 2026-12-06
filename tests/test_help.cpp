@@ -168,8 +168,9 @@ int main() {
 
     "help_bare_kv_separator_in_value_spelling"_test = [] {
         std::string m = reopts::help_message<BareKVTool, BareKVStyle>("tool");
-        expect(contains(m, "priority= <value>"));
+        expect(contains(m, "priority=<value>"));
         expect(!contains(m, "priority <value>"));
+        expect(!contains(m, "= <value>"));
         expect(contains(m, "verbose"));
     };
 
