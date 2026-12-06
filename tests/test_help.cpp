@@ -1,10 +1,13 @@
 #include <boost/ut.hpp>
+#include <optional>
 #include <reopts/annotations.hpp>
 #include <reopts/help.hpp>
 #include <reopts/style.hpp>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -29,6 +32,77 @@ namespace {
         [[= reopts::No]] bool sync    = true;
         std::string           outFile;
     };
+
+    struct BareKVStyle {
+        template <typename C>
+        static constexpr reopts::BasicLexerConfig<C> lexer_config() {
+            if constexpr (std::is_same_v<C, char>) {
+                return {
+                    .long_prefix           = "",
+                    .short_prefix          = '\0',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = "--"
+                };
+            } else {
+                return {
+                    .long_prefix           = L"",
+                    .short_prefix          = L'\0',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L"--"
+                };
+            }
+        }
+
+        static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
+            return std::string(id);
+        }
+
+        static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
+            return std::wstring(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            if constexpr (std::is_same_v<C, char>) {
+                return std::string_view{"no-"};
+            } else {
+                return std::wstring_view{L"no-"};
+            }
+        }
+
+        template <typename C>
+        static constexpr bool names_equal(std::string_view spec, std::basic_string_view<C> token) {
+            if (spec.size() != token.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < spec.size(); ++i) {
+                if (static_cast<C>(spec[i]) != token[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+
+    struct BareKVTool {
+        std::string priority;
+        bool        verbose = false;
+    };
+
+    struct GlobalWithRemainder {
+        [[= reopts::Help{"Repo name"}]] std::optional<std::string> repo;
+        [[= reopts::Remainder]] std::span<char const* const>       rest;
+    };
+
+    struct[[= reopts::Help{"Stage things."}]] Stage {
+        [[= reopts::Pos]] std::string file = {};
+    };
+
+    struct[[= reopts::Help{"Drop things."}]] Drop {
+        [[= reopts::Pos]] std::string file = {};
+    };
+
+    using Verbs = std::variant<Stage, Drop>;
 
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
@@ -90,5 +164,38 @@ int main() {
         expect(contains(m, "-Sync, -NoSync"));
         expect(contains(m, "-OutFile <value>"));
         expect(!contains(m, "--"));
+    };
+
+    "help_bare_kv_separator_in_value_spelling"_test = [] {
+        std::string m = reopts::help_message<BareKVTool, BareKVStyle>("tool");
+        expect(contains(m, "priority= <value>"));
+        expect(!contains(m, "priority <value>"));
+        expect(contains(m, "verbose"));
+    };
+
+    "help_global_with_subcommands_renders_index_without_remainder_leak"_test = [] {
+        std::string m = reopts::help_global_with_subcommands<GlobalWithRemainder, Verbs>("tool");
+        std::string first = m.substr(0, m.find('\n'));
+        expect(first == "Usage: tool [options] [<stage|drop>]");
+        expect(contains(m, "Options:\n"));
+        expect(contains(m, "--repo <value>"));
+        expect(!contains(m, "[<args...>]"));
+        expect(contains(m, "Commands:\n"));
+        expect(contains(m, "stage"));
+        expect(contains(m, "drop"));
+        expect(contains(m, "Stage things."));
+        expect(contains(m, "Drop things."));
+    };
+
+    "help_global_with_subcommands_translates_human_text"_test = [] {
+        auto        bracket = [](std::string_view s) { return "[" + std::string{s} + "]"; };
+        std::string m =
+            reopts::help_global_with_subcommands<GlobalWithRemainder, Verbs>("tool", bracket);
+        expect(contains(m, "[Usage:]"));
+        expect(contains(m, "[Options:]"));
+        expect(contains(m, "[Commands:]"));
+        expect(contains(m, "[Repo name]"));
+        expect(contains(m, "--repo <value>") && !contains(m, "[--repo"));
+        expect(!contains(m, "[<args...>]"));
     };
 }

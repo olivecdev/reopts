@@ -258,6 +258,8 @@ namespace reopts {
             std::array<std::string, entries.size()> spellings{};
             static constexpr BasicLexerConfig<char> cfg = Style::template lexer_config<char>();
             std::string const                       long_prefix{cfg.long_prefix};
+            constexpr bool bare = cfg.long_prefix.empty() && cfg.short_prefix == char{} &&
+                                  cfg.param_value_separator != char{};
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 auto const& e = entries[i];
                 if (e.is_remainder) {
@@ -271,6 +273,9 @@ namespace reopts {
                             s += ", ";
                         }
                         if (e.takes_value) {
+                            if (bare) {
+                                token += cfg.param_value_separator;
+                            }
                             token += " <value>";
                         }
                         s += token;
@@ -408,6 +413,167 @@ namespace reopts {
             }
             return out;
         }
+    }
+
+    /// Two-phase global help: `Global` carries the shared options plus a
+    /// `[[=Remainder]]` span, `Variant` enumerates the verbs dispatched from
+    /// that remainder. Renders `prog [options] [<a|b>]`: `[options]` appears
+    /// exactly when `Global` declares named options, and the verb alternation
+    /// stays optional (a missing verb is a downstream parse failure, never a
+    /// `MissingRequiredParam`). Then the `Options:` section for `Global`
+    /// (remainder and span members are a parse seam, never shown) and the
+    /// `Commands:` index for `Variant`. `GStyle` names `Global`, `VStyle`
+    /// names the verbs; `tr` sees only human sentences, as in `help_message`.
+    /// Runtime, allocates: the cold-path exception to zero-alloc.
+    template <
+        typename Global, typename Variant, typename GStyle = GNUStyle, typename VStyle = GNUStyle,
+        typename Translator = identity_translator>
+    std::string
+    help_global_with_subcommands(std::string_view prog, Translator&& tr = Translator{}) {
+        auto const t = [&](std::string_view msgid) -> std::string {
+            if (msgid.empty()) {
+                return {};
+            }
+            return std::string{tr(msgid)};
+        };
+
+        using V = typename detail::subcommand_variant_of<Variant>::type;
+        static_assert(
+            detail::is_variant<V>::value,
+            "reopts: help_global_with_subcommands needs a std::variant (or optional thereof) "
+            "as its Variant"
+        );
+        static_assert(
+            detail::variant_names_valid<VStyle, V>(), detail::variant_names_msg<VStyle, V>()
+        );
+        static constexpr auto cmds = detail::describe_variant_subcommands<V, VStyle>();
+        static_assert(cmds.size() > 0, "subcommand slot with no alternatives");
+        static constexpr std::string_view usage   = detail::variant_usage<V, VStyle>();
+        static constexpr auto             entries = detail::describe_help<Global, GStyle>();
+        static constexpr std::string_view blurb   = detail::help_of<^^Global>();
+
+        bool const has_options = [&] {
+            for (auto const& e : entries) {
+                if (e.is_named() && !e.is_subcommand && !e.is_remainder && !e.is_span) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+        std::array<std::string, entries.size()> spellings{};
+        static constexpr BasicLexerConfig<char> cfg = GStyle::template lexer_config<char>();
+        std::string const                       long_prefix{cfg.long_prefix};
+        constexpr bool bare = cfg.long_prefix.empty() && cfg.short_prefix == char{} &&
+                              cfg.param_value_separator != char{};
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            auto const& e = entries[i];
+            if (!e.is_named() || e.is_subcommand || e.is_remainder || e.is_span) {
+                continue;
+            }
+            std::string s;
+            auto const  add = [&](std::string token) {
+                if (!s.empty()) {
+                    s += ", ";
+                }
+                if (e.takes_value) {
+                    if (bare) {
+                        token += cfg.param_value_separator;
+                    }
+                    token += " <value>";
+                }
+                s += token;
+            };
+            if (cfg.short_prefix != char{}) {
+                for (char c : e.short_names) {
+                    add(std::string{cfg.short_prefix} + c);
+                }
+            }
+            add(long_prefix + std::string{e.name});
+            for (auto const& a : e.alt_names) {
+                add(long_prefix + std::string{a});
+            }
+            if (!e.negated_name.empty()) {
+                if (!s.empty()) {
+                    s += ", ";
+                }
+                s += long_prefix + std::string{e.negated_name};
+            }
+            spellings[i] = s;
+        }
+
+        std::size_t width = 0;
+        for (auto const& s : spellings) {
+            width = width < s.size() ? s.size() : width;
+        }
+
+        std::string out;
+        out += t("Usage:");
+        out += ' ';
+        out += prog;
+        if (has_options) {
+            out += " [options]";
+        }
+        out += " [<" + std::string{usage} + ">]";
+        out += '\n';
+        if (!blurb.empty()) {
+            out += t(blurb);
+            out += '\n';
+        }
+
+        bool any = false;
+        for (auto const& e : entries) {
+            if (e.is_subcommand || e.is_remainder || e.is_span) {
+                continue;
+            }
+            any = any || e.is_named();
+        }
+        if (any) {
+            out += t("Options:");
+            out += '\n';
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                auto const& e = entries[i];
+                if (!e.is_named() || e.is_subcommand || e.is_remainder || e.is_span) {
+                    continue;
+                }
+                std::string line = "  " + spellings[i];
+                std::string desc = t(e.help);
+                if (e.is_required) {
+                    if (!desc.empty()) {
+                        desc += ' ';
+                    }
+                    desc += t("(required)");
+                }
+                if (e.repeating) {
+                    if (!desc.empty()) {
+                        desc += ' ';
+                    }
+                    desc += t("(repeatable)");
+                }
+                if (!desc.empty()) {
+                    line += std::string(width - spellings[i].size(), ' ');
+                    line += "  " + desc;
+                }
+                out += line;
+                out += '\n';
+            }
+        }
+        out                += t("Commands:");
+        out                += '\n';
+        std::size_t cwidth  = 0;
+        for (auto const& c : cmds) {
+            cwidth = cwidth < c.spelling.size() ? c.spelling.size() : cwidth;
+        }
+        for (auto const& c : cmds) {
+            std::string line = "  " + std::string{c.spelling};
+            std::string desc = t(c.help);
+            if (!desc.empty()) {
+                line += std::string(cwidth - c.spelling.size(), ' ');
+                line += "  " + desc;
+            }
+            out += line;
+            out += '\n';
+        }
+        return out;
     }
 
 } // namespace reopts
