@@ -88,4 +88,15 @@ namespace reopts {
         char text[256];
     };
 
+    /// Opt-in strictness for valued members: an explicitly present but
+    /// empty value (`--name=`) is `EmptyValue` instead of silently
+    /// meaning absent. Without it, empty stays absent (`nullopt`) for
+    /// `optional` members. Needs a valued member: bool flags, counters,
+    /// positionals, spans, remainders, and subcommand slots own presence
+    /// or capture instead, and fail the build.
+    struct RejectEmpty {};
+
+    /// Spelling for `[[=RejectEmpty]]` strict members.
+    static constexpr auto NoEmpty = RejectEmpty{};
+
 } // namespace reopts

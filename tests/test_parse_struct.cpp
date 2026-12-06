@@ -60,6 +60,20 @@ namespace {
         std::string                        mode;
     };
 
+    struct StrictEmptyArgs {
+        [[= reopts::NoEmpty]] std::optional<std::string> name;
+        std::optional<std::string>                       nick;
+    };
+
+    struct StrictVectorArgs {
+        [[= reopts::NoEmpty]] std::vector<std::string> tags;
+    };
+
+    struct StrictDurationArgs {
+        [[= reopts::NoEmpty]] std::optional<std::chrono::seconds> wait;
+        std::string                                               input;
+    };
+
     struct NonOwningViewArgs {
         std::string_view input;
         int              count;
@@ -505,6 +519,53 @@ int main() {
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
         expect(res.error().argv == "input-path");
+    };
+
+    "named_reject_empty_optional_is_error"_test = [] {
+        auto res = parse<StrictEmptyArgs>({"--name=", "--nick=x"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        expect(res.error().argv == "name");
+    };
+
+    "named_reject_empty_absent_stays_absent"_test = [] {
+        auto res = parse<StrictEmptyArgs>({"--nick=x"});
+        expect(res.has_value());
+        expect(!res->name.has_value());
+        expect(res->nick.value() == "x");
+    };
+
+    "named_optional_empty_stays_absent"_test = [] {
+        auto res = parse<StrictEmptyArgs>({"--name=x", "--nick="});
+        expect(res.has_value());
+        expect(res->name.value() == "x");
+        expect(!res->nick.has_value());
+    };
+
+    "named_reject_empty_vector_element_is_error"_test = [] {
+        auto res = parse<StrictVectorArgs>({"--tags=a", "--tags="});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        expect(res.error().argv == "tags");
+    };
+
+    "named_reject_empty_vector_absent_is_empty"_test = [] {
+        auto res = parse<StrictVectorArgs>({});
+        expect(res.has_value());
+        expect(res->tags.empty());
+    };
+
+    "named_reject_empty_duration_is_error"_test = [] {
+        auto res = parse<StrictDurationArgs>({"--input=a", "--wait="});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        expect(res.error().argv == "wait");
+    };
+
+    "named_reject_empty_duration_absent_stays_absent"_test = [] {
+        auto res = parse<StrictDurationArgs>({"--input=a"});
+        expect(res.has_value());
+        expect(!res->wait.has_value());
     };
 
     "named_spaced_value_happy"_test = [] {

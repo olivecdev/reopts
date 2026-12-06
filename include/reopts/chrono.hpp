@@ -742,6 +742,11 @@ namespace reopts {
         std::optional<ParseErrc> assign_chrono(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
+            if constexpr (rejects_empty(Member)) {
+                if (value.empty()) {
+                    return ParseErrc::EmptyValue;
+                }
+            }
             using T        = typename[:type_of(Member):];
             using OptInner = typename detail::unwrap_optional<T>::type;
             using VecElem  = typename detail::unwrap_vector<T>::type;

@@ -500,6 +500,10 @@ namespace reopts {
             return std::meta::annotations_of_with_type(member, ^^Negatable).size() > 0;
         }
 
+        consteval bool rejects_empty(std::meta::info member) {
+            return std::meta::annotations_of_with_type(member, ^^RejectEmpty).size() > 0;
+        }
+
         consteval bool has_format(std::meta::info member) {
             return std::meta::annotations_of_with_type(member, ^^Format).size() > 0;
         }
@@ -585,7 +589,12 @@ namespace reopts {
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
             using MemberType = typename[:type_of(Member):];
-            auto result      = parse_value<MemberType, Char>(value);
+            if constexpr (rejects_empty(Member)) {
+                if (value.empty()) {
+                    return ParseErrc::EmptyValue;
+                }
+            }
+            auto result = parse_value<MemberType, Char>(value);
             if (!result) {
                 return result.error();
             }
@@ -618,8 +627,13 @@ namespace reopts {
         std::optional<ParseErrc> assign_append(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
-            using Vec   = typename[:type_of(Member):];
-            using Elem  = typename Vec::value_type;
+            using Vec  = typename[:type_of(Member):];
+            using Elem = typename Vec::value_type;
+            if constexpr (rejects_empty(Member)) {
+                if (value.empty()) {
+                    return ParseErrc::EmptyValue;
+                }
+            }
             auto result = parse_value<Elem, Char>(value);
             if (!result) {
                 return result.error();
@@ -771,7 +785,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !is_remainder_annotation(Member),
+                    !is_remainder_annotation(Member) && !rejects_empty(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -813,6 +827,10 @@ namespace reopts {
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
                 static_assert(
+                    !rejects_empty(Member),
+                    "RejectEmpty applies to named values; positional emptiness is data"
+                );
+                static_assert(
                     !explicit_value,
                     "Positional bools already take values; ExplicitValue is meaningless"
                 );
@@ -849,6 +867,10 @@ namespace reopts {
                 // Either kind may additionally offer `--no-<name>`.
                 // Vectors: repeated named options accumulate.
                 constexpr bool flag = boolean && !explicit_value;
+                static_assert(
+                    !rejects_empty(Member) || (!counter && !flag && !explicit_value),
+                    "RejectEmpty needs a valued member; bool flags and counters own presence"
+                );
                 return BasicParamSpec<Char>{
                     .name          = cli_name_of<Style, Member>(),
                     .short_names   = short_names_of<Member>(),
@@ -877,7 +899,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member),
+                    !has_format(Member) && !rejects_empty(Member),
                 "subcommand variants take no param annotations; annotate the alternative structs "
                 "instead"
             );
@@ -914,7 +936,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member),
+                    !has_format(Member) && !rejects_empty(Member),
                 "remainder members capture the trailing argv and take no annotations"
             );
             return BasicParamSpec<Char>{
