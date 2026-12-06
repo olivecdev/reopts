@@ -35,6 +35,12 @@ namespace {
         std::variant<Add, Remove> cmd;
     };
 
+    enum class Wipe { Fast, Full };
+
+    struct Scrub {
+        std::optional<Wipe> mode;
+    };
+
     struct Put {
         [[= reopts::Pos]] std::wstring file = {};
     };
@@ -98,6 +104,17 @@ int main() {
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
         expect(res.error().argv == "frobnicate");
+    };
+
+    "bare_variant_value_failure_names_value"_test = [] {
+        std::vector<char const*>     storage{"scrub", "--mode=steam"};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::parse_args<std::variant<Scrub, Remove>>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidChoice);
+        expect(res.error().argv == "mode");
+        expect(res.error().value == "steam");
+        expect(reopts::message(res.error()) == "invalid choice 'steam' for 'mode'");
     };
 
     "missing_required_subcommand"_test = [] {

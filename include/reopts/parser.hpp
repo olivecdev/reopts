@@ -2324,9 +2324,7 @@ namespace reopts {
         } else {
             auto result = detail::parse_struct<T, Style, Char>(rest, cfg);
             if (!result) {
-                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                    std::unexpect, result.error().code, result.error().argv
-                );
+                return std::unexpected(result.error());
             }
             return Parsed<T, Char>{std::move(*result), prog};
         }
@@ -2388,9 +2386,7 @@ namespace reopts {
         } else {
             auto result = detail::parse_cmdline<T, Style, Char>(it.remaining(), cfg);
             if (!result) {
-                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                    std::unexpect, result.error().code, result.error().argv
-                );
+                return std::unexpected(result.error());
             }
             return Parsed<T, Char>{std::move(*result), prog};
         }
@@ -2425,9 +2421,7 @@ namespace reopts {
                 std::basic_string_view<Char>{args[0]}, args.subspan(1), cfg
             );
             if (!matched) {
-                return std::expected<T, BasicParseError<Char>>(
-                    std::unexpect, matched.error().code, matched.error().argv
-                );
+                return std::unexpected(matched.error());
             }
             if constexpr (detail::is_optional<T>::value) {
                 return T{std::move(*matched)};
