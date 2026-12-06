@@ -339,6 +339,12 @@ namespace {
         int          count = 0;
     };
 
+    enum class Format { Json, Yaml };
+
+    struct FormatArgs {
+        std::optional<Format> format;
+    };
+
     template <typename Struct>
     class OwnedParseResult {
       public:
@@ -1381,6 +1387,50 @@ int main() {
             reopts::message(reopts::BasicParseError<wchar_t>{ParseErrc::MissingRequiredParam}) ==
             L"missing required parameter"
         );
+        expect(
+            reopts::message(BasicParseError<char>{ParseErrc::InvalidChoice, "format", "yaml"}) ==
+            "invalid choice 'yaml' for 'format'"
+        );
+        expect(
+            reopts::message(BasicParseError<char>{ParseErrc::InvalidFormat, "count", "abc"}) ==
+            "invalid value 'abc' for 'count'"
+        );
+        expect(
+            reopts::message(
+                BasicParseError<wchar_t>{ParseErrc::InvalidChoice, L"format", L"yaml"}
+            ) == L"invalid choice 'yaml' for 'format'"
+        );
+    };
+
+    "choice_failure_names_value_attached_and_spaced"_test = [] {
+        auto attached = parse<FormatArgs>({"--format=yaml"});
+        expect(!attached.has_value());
+        expect(attached.error().code == reopts::ParseErrc::InvalidChoice);
+        expect(attached.error().argv == "format");
+        expect(attached.error().value == "yaml");
+        expect(reopts::message(attached.error()) == "invalid choice 'yaml' for 'format'");
+        auto spaced = parse<FormatArgs>({"--format", "yaml"});
+        expect(!spaced.has_value());
+        expect(spaced.error().code == reopts::ParseErrc::InvalidChoice);
+        expect(spaced.error().argv == "format");
+        expect(spaced.error().value == "yaml");
+        expect(reopts::message(spaced.error()) == "invalid choice 'yaml' for 'format'");
+        auto valid = parse<FormatArgs>({"--format=Json"});
+        expect(valid.has_value());
+        expect(valid->format == Format::Json);
+    };
+
+    "format_failure_names_value"_test = [] {
+        auto res = parse<ServerArgs>({"--input-path=a", "--count=abc"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidFormat);
+        expect(res.error().argv == "count");
+        expect(res.error().value == "abc");
+        expect(reopts::message(res.error()) == "invalid value 'abc' for 'count'");
+    };
+
+    "choices_for_lists_enumerators"_test = [] {
+        expect(reopts::choices_for<Format>() == "Json, Yaml");
     };
 
     "path_member"_test = [] {

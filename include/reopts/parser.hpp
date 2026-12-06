@@ -56,7 +56,7 @@ namespace reopts {
         InvalidSubcommand,
     };
 
-    /// Parse failure: a stable code plus the offending input text. Both
+    /// Parse failure: a stable code plus the offending input text. All
     /// fields borrow; the error never owns a string.
     template <typename Char>
     struct BasicParseError {
@@ -65,9 +65,16 @@ namespace reopts {
         /// Offending input slice: argv element, raw command-line range, or
         /// spec name for narrow missing-required errors.
         std::basic_string_view<Char> argv;
+        /// Offending value for value errors: the rejected text behind
+        /// `InvalidChoice` and `InvalidFormat`. Empty when the failure names
+        /// no value. Borrowed only from caller argv (span parses);
+        /// command-line parses leave it empty.
+        std::basic_string_view<Char> value{};
 
-        explicit BasicParseError(ParseErrc c, std::basic_string_view<Char> argument = {}) :
-            code(c), argv(argument) {}
+        explicit BasicParseError(
+            ParseErrc c, std::basic_string_view<Char> argument = {},
+            std::basic_string_view<Char> v = {}
+        ) : code(c), argv(argument), value(v) {}
     };
 
     /// Narrow/wide error aliases. Same semantics, matched to the parse width.
@@ -121,7 +128,27 @@ namespace reopts {
             break;
         }
         std::basic_string<Char> out;
-        out.reserve(phrase.size() + err.argv.size() + 3);
+        out.reserve(phrase.size() + err.argv.size() + err.value.size() + 8);
+        if (!err.value.empty() &&
+            (err.code == ParseErrc::InvalidChoice || err.code == ParseErrc::InvalidFormat)) {
+            std::string_view stem =
+                err.code == ParseErrc::InvalidChoice ? "invalid choice" : "invalid value";
+            for (char c : stem) {
+                out += static_cast<Char>(c);
+            }
+            out += static_cast<Char>(' ');
+            out += static_cast<Char>('\'');
+            out.append(err.value.data(), err.value.size());
+            out += static_cast<Char>('\'');
+            if (!err.argv.empty()) {
+                for (char c : std::string_view{" for '"}) {
+                    out += static_cast<Char>(c);
+                }
+                out.append(err.argv.data(), err.argv.size());
+                out += static_cast<Char>('\'');
+            }
+            return out;
+        }
         for (char c : phrase) {
             out += static_cast<Char>(c);
         }
@@ -130,6 +157,25 @@ namespace reopts {
             out += static_cast<Char>('\'');
             out.append(err.argv.data(), err.argv.size());
             out += static_cast<Char>('\'');
+        }
+        return out;
+    }
+
+    /// Valid-choice list for diagnostics: comma-joined enumerator names
+    /// (`"LL, L, None, H, HH"`). Cold path, may allocate; lets callers render
+    /// `expected one of ...` without hand tables. Enums only.
+    template <typename T>
+        requires std::is_enum_v<T>
+    std::string choices_for() {
+        std::string out;
+        bool        first = true;
+        template for (constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^T))) {
+            if (!first) {
+                out += ", ";
+            }
+            first                           = false;
+            constexpr std::string_view name = std::meta::identifier_of(e);
+            out.append(name.data(), name.size());
         }
         return out;
     }
@@ -1424,7 +1470,7 @@ namespace reopts {
                     detail::parse_variant_alt<Variant, Style, Char>(name, remainder.cmdline, cfg) :
                     detail::parse_variant_alt<Variant, Style, Char>(name, remainder.args, cfg);
             if (!sub) {
-                return BasicParseError<Char>{sub.error().code, sub.error().argv};
+                return sub.error();
             }
             static_cast<Struct*>(aggregate)->[:slot:] = std::move(*sub);
             return std::nullopt;
@@ -1561,10 +1607,17 @@ namespace reopts {
                         bool                         has_val,
                         std::basic_string_view<Char> err) -> std::optional<BasicParseError<Char>> {
                     auto const& spec = specs[idx];
+                    auto        fail = [&](ParseErrc code, std::basic_string_view<Char> v) {
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                            return BasicParseError<Char>{code, err};
+                        } else {
+                            return BasicParseError<Char>{code, err, v};
+                        }
+                    };
                     // The negated form never takes a value (`--no-sync=x`
                     // is not double negation, it is an error).
                     if (negated && has_val) {
-                        return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
+                        return fail(ParseErrc::InvalidFormat, val);
                     }
                     // Presence-only params (counters, plain bool flags):
                     // bare presence carries the value, `=value` is rejected,
@@ -1574,10 +1627,10 @@ namespace reopts {
                     // `negated` bit.
                     if (spec.is_counter || !spec.takes_value) {
                         if (has_val) {
-                            return BasicParseError<Char>{ParseErrc::InvalidFormat, err};
+                            return fail(ParseErrc::InvalidFormat, val);
                         }
                         if (auto errc = spec.func(aggregate, val, negated); errc.has_value()) {
-                            return BasicParseError<Char>{*errc, err};
+                            return fail(*errc, val);
                         }
                         seen[idx] = true;
                         return std::nullopt;
@@ -1609,7 +1662,7 @@ namespace reopts {
                                 it = std::move(probe);
                                 if (auto errc = spec.func(aggregate, val, negated);
                                     errc.has_value()) {
-                                    return BasicParseError<Char>{*errc, err};
+                                    return fail(*errc, val);
                                 }
                                 seen[idx] = true;
                                 return std::nullopt;
@@ -1620,7 +1673,7 @@ namespace reopts {
                         }
                     }
                     if (auto errc = spec.func(aggregate, val, negated); errc.has_value()) {
-                        return BasicParseError<Char>{*errc, err};
+                        return fail(*errc, val);
                     }
                     seen[idx] = true;
                     return std::nullopt;
@@ -1982,9 +2035,7 @@ namespace reopts {
                     detail::has_remainder_member<Struct, Char>(), raw_args, &remainder, dispatch,
                     detail::select_names_equal<Style, Char>()
                 )) {
-                return std::expected<Struct, BasicParseError<Char>>(
-                    std::unexpect, err->code, err->argv
-                );
+                return std::unexpected(*err);
             }
             if constexpr (detail::has_remainder_member<Struct, Char>()) {
                 result.[:detail::remainder_member_of<Struct, Char>():] = remainder;
@@ -2099,9 +2150,7 @@ namespace reopts {
                 if (named) {
                     auto sub = parse_struct<typename[:a:], Style, Char>(rest, cfg, false);
                     if (!sub) {
-                        return std::expected<V, BasicParseError<Char>>(
-                            std::unexpect, sub.error().code, sub.error().argv
-                        );
+                        return std::unexpected(sub.error());
                     }
                     return V{std::move(*sub)};
                 }
@@ -2139,9 +2188,7 @@ namespace reopts {
                 if (named) {
                     auto sub = parse_cmdline<typename[:a:], Style, Char>(rest, cfg, false);
                     if (!sub) {
-                        return std::expected<V, BasicParseError<Char>>(
-                            std::unexpect, sub.error().code, sub.error().argv
-                        );
+                        return std::unexpected(sub.error());
                     }
                     return V{std::move(*sub)};
                 }
@@ -2171,9 +2218,7 @@ namespace reopts {
                 std::basic_string_view<Char>{rest[0]}, rest.subspan(1), cfg
             );
             if (!matched) {
-                return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                    std::unexpect, matched.error().code, matched.error().argv
-                );
+                return std::unexpected(matched.error());
             }
             if constexpr (is_optional<T>::value) {
                 return Parsed<T, Char>{T{std::move(*matched)}, prog};
@@ -2225,7 +2270,7 @@ namespace reopts {
                     );
                 }
                 return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                    std::unexpect, matched.error().code, subject
+                    std::unexpect, matched.error().code, subject, matched.error().value
                 );
             }
             if constexpr (is_optional<T>::value) {
