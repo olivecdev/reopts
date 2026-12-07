@@ -564,18 +564,37 @@ int main() {
         expect(res->nick.value() == "x");
     };
 
-    "named_allow_empty_optional_stays_absent"_test = [] {
+    "named_allow_empty_optional_string_is_empty"_test = [] {
         auto res = parse<StrictEmptyArgs>({"--name=x", "--nick="});
         expect(res.has_value());
         expect(res->name.value() == "x");
-        expect(!res->nick.has_value());
+        expect(res->nick.has_value());
+        expect(res->nick->empty());
     };
 
-    "named_allow_empty_both_absent_stays_absent"_test = [] {
+    "named_allow_empty_both_empty_stays_engaged"_test = [] {
         auto res = parse<LenientEmptyArgs>({"--name=", "--nick="});
         expect(res.has_value());
-        expect(!res->name.has_value());
-        expect(!res->nick.has_value());
+        expect(res->name.has_value());
+        expect(res->name->empty());
+        expect(res->nick.has_value());
+        expect(res->nick->empty());
+    };
+
+    "named_allow_empty_optional_string_tristate"_test = [] {
+        auto absent = parse<LenientEmptyArgs>({});
+        expect(absent.has_value());
+        expect(!absent->name.has_value());
+        expect(!absent->nick.has_value());
+        auto empty = parse<LenientEmptyArgs>({"--name=", "--nick=x"});
+        expect(empty.has_value());
+        expect(empty->name.has_value());
+        expect(empty->name->empty());
+        expect(empty->nick.value() == "x");
+        auto filled = parse<LenientEmptyArgs>({"--name=x", "--nick=y"});
+        expect(filled.has_value());
+        expect(filled->name.value() == "x");
+        expect(filled->nick.value() == "y");
     };
 
     "named_allow_empty_required_string_is_empty"_test = [] {

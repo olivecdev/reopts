@@ -105,9 +105,11 @@ namespace reopts {
     };
 
     /// Opt-out leniency for valued members: an explicitly present but
-    /// empty value (`--name=`) means absent (`nullopt`) for `optional`
-    /// members, or `""` for required string-like members, instead of the
-    /// default `EmptyValue` error. Without it, empty is always an error.
+    /// empty value (`--name=`) is `""` for string-like members (required or
+    /// `optional`, the latter engaging with an empty value for tristate
+    /// unset/empty/filled), or absent (`nullopt`) for non-string-like
+    /// `optional` members, instead of the default `EmptyValue` error.
+    /// Without it, empty is always an error.
     /// Needs a valued member that can hold emptiness: `optional` (any),
     /// required string-like, or a vector thereof. Bool flags, counters,
     /// positionals, spans, remainders, and subcommand slots own presence

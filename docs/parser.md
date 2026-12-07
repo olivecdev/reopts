@@ -78,8 +78,9 @@ are discarded, never instantiated.
 
 `is_chrono_v` recurses through `optional`/`vector`, and the vector arm
 skips chrono-element vectors so they reach `assign_chrono` (which
-unwraps one layer: empty is `EmptyValue` by default, `AllowEmpty` clears
-an `optional`, each occurrence appends
+unwraps one layer: empty is `EmptyValue` by default, `AllowEmpty` engages
+an empty string-like (`optional<string>` holds `""`) or clears a
+non-string-like `optional` to `nullopt`, each occurrence appends
 to a `vector`; nested wrappers like `optional<vector<…>>` were never
 supported shapes and fail loudly). Positional bools are NOT flags (they
 `!is_positional` guard on the flag arm. `assign_span_capture` is defensive

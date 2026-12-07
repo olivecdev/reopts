@@ -161,7 +161,7 @@ struct Tool {
     [[=reopts::Help{"What to do"}]] std::string action;      // help text
 
     [[=reopts::Rename{"+context"}]] std::string ctx;           // primary spelling replaced
-    [[=reopts::AllowEmpty]] std::optional<std::string> note;   // --note= means nullopt
+    [[=reopts::AllowEmpty]] std::optional<std::string> note;   // --note= means "" (tristate: absent/nullopt, empty/"", filled)
     [[=reopts::Remainder]] std::span<char const* const> rest; // trailing argv from first positional on
 };
 ```

@@ -52,6 +52,12 @@ namespace reopts {
         constexpr inline bool is_allow_empty_ok_v = is_optional<T>::value || is_string_like_v<T>;
 
         template <typename T>
+        constexpr inline bool is_optional_string_like_v = false;
+
+        template <typename U>
+        constexpr inline bool is_optional_string_like_v<std::optional<U>> = is_string_like_v<U>;
+
+        template <typename T>
         constexpr inline bool is_vector_allow_empty_ok_v = [] {
             if constexpr (is_vector<T>::value) {
                 using Elem = typename T::value_type;
@@ -152,7 +158,11 @@ namespace reopts {
             using MemberType = typename[:type_of(Member):];
             if (value.empty()) {
                 if constexpr (allows_empty(Member)) {
-                    if constexpr (is_optional<MemberType>::value) {
+                    if constexpr (is_optional_string_like_v<MemberType>) {
+                        static_cast<Struct*>(aggregate)
+                            ->[:Member:] = typename MemberType::value_type{};
+                        return std::nullopt;
+                    } else if constexpr (is_optional<MemberType>::value) {
                         static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
                         return std::nullopt;
                     } else if constexpr (is_string_like_v<MemberType>) {
