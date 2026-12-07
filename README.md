@@ -136,10 +136,10 @@ lyra compile-time/runtime comparison.
 
 ## Annotations
 
-Eleven structs in `reopts/annotations.hpp` — the whole user vocabulary
+Twelve structs in `reopts/annotations.hpp` — the whole user vocabulary
 (`Short`, `Alternate`, `Rename`, `Positional`/`Pos`, `Counter`/`Count`,
 `ExplicitValue`/`Explicit`, `Negatable`/`No`, `Format`, `RemainderTag`/`Remainder`,
-`Help`, `AllowEmptyTag`/`AllowEmpty`):
+`Help`, `AllowEmptyTag`/`AllowEmpty`, `OnceTag`/`Once`):
 
 ```cpp
 struct Tool {

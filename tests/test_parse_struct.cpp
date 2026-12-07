@@ -93,6 +93,26 @@ namespace {
         int                                  count;
     };
 
+    struct OnceScalarArgs {
+        [[= reopts::Once]] std::string input;
+        int                            count;
+    };
+
+    struct OnceFlagArgs {
+        [[= reopts::Once]] bool verbose = false;
+        std::string             input;
+    };
+
+    struct OnceVecArgs {
+        [[= reopts::Once]] std::vector<std::string> include;
+        std::string                                 input;
+    };
+
+    struct OnceAliasArgs {
+        [[= reopts::Alternate{"in-file"}]][[= reopts::Once]] std::string input;
+        std::string                                                      mode;
+    };
+
     struct NonOwningViewArgs {
         std::string_view input;
         int              count;
@@ -602,6 +622,44 @@ int main() {
         expect(res.has_value());
         expect(res->input.empty());
         expect(res->count == 1);
+    };
+
+    "once_single_ok"_test = [] {
+        auto res = parse<OnceScalarArgs>({"--input=a", "--count=1"});
+        expect(res.has_value());
+        expect(res->input == "a");
+        expect(res->count == 1);
+    };
+
+    "once_duplicate_fails"_test = [] {
+        auto res = parse<OnceScalarArgs>({"--input=a", "--count=1", "--input=b"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::DuplicateParam);
+        expect(res.error().argv == "input");
+    };
+
+    "once_spaced_duplicate_fails"_test = [] {
+        auto res = parse<OnceScalarArgs>({"--input", "a", "--count=1", "--input", "b"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::DuplicateParam);
+    };
+
+    "once_alias_counts_as_duplicate"_test = [] {
+        auto res = parse<OnceAliasArgs>({"--input=a", "--in-file=b", "--mode=x"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::DuplicateParam);
+    };
+
+    "once_flag_duplicate_fails"_test = [] {
+        auto res = parse<OnceFlagArgs>({"--verbose", "--input=x", "--verbose"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::DuplicateParam);
+    };
+
+    "once_vector_second_occurrence_fails"_test = [] {
+        auto res = parse<OnceVecArgs>({"--include=a", "--input=x", "--include=b"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::DuplicateParam);
     };
 
     "named_strict_default_vector_element_is_error"_test = [] {

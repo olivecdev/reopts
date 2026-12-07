@@ -129,15 +129,16 @@ All named matches (long, single short, cluster chars) funnel through the
 `deliver` lambda (index, negated, value, has-value, error-view). It enforces,
 in order:
 
-1. Negated + value → `InvalidFormat` (`--no-sync=x` is not double negation).
-2. Presence-only (`is_counter || !takes_value`): bare presence required,
+1. `Once` + already seen → `DuplicateParam` (no lookahead consumed).
+2. Negated + value → `InvalidFormat` (`--no-sync=x` is not double negation).
+3. Presence-only (`is_counter || !takes_value`): bare presence required,
    `=value` rejected, never consume the next argument.
-3. Otherwise: **spaced-value lookahead** — advance-and-validate, not
+4. Otherwise: **spaced-value lookahead** — advance-and-validate, not
    peek-then-advance: `++it`, consume if positional, else restore the
    iterator. The value token is classified exactly once (a former double
    lex was measured and removed). Negated `Explicit` bools skip lookahead
    (no theft: `--no-sync` never consumes).
-4. `spec.func(aggregate, value, negated)` → mark seen.
+5. `spec.func(aggregate, value, negated)` → mark seen.
 
 Cluster chars call `deliver` per char: bare presence, or the rest-of-token
 as the value for the first value-taking short (which ends the cluster).

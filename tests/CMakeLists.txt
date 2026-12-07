@@ -19,7 +19,7 @@ if(NOT TARGET Boost::ut)
     add_library(Boost::ut ALIAS ut)
 endif()
 
-# Per-target -freflection: reflection TUs opt in, lexer TUs stay free.
+#Per - target - freflection : reflection TUs opt in, lexer TUs stay free.
 function(add_reopts_test name source)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
@@ -39,13 +39,13 @@ add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
 add_reopts_test(reopts_remainder_tests test_remainder.cpp REFLECTION)
 add_reopts_test(reopts_rename_tests test_rename.cpp REFLECTION)
 
-# Two-TU ODR proof: the flag must arrive via reopts::reopts.
+#Two - TU ODR proof : the flag must arrive via reopts::reopts.
 add_executable(reopts_odr_tests test_odr_a.cpp test_odr_b.cpp)
 target_link_libraries(reopts_odr_tests PRIVATE Boost::ut reopts::reopts reopts_dev_warnings)
 target_compile_features(reopts_odr_tests PRIVATE cxx_std_26)
 add_test(NAME reopts_odr_tests COMMAND reopts_odr_tests)
 
-# Compile-fail tests: each neg/ TU must not compile (single try_compile mechanism).
+#Compile - fail tests : each neg / TU must not compile(single try_compile mechanism).
 function(add_reopts_neg_test name)
     cmake_parse_arguments(ARG "" "EXPECTED_DIAGNOSTIC;FORBIDDEN_DIAGNOSTIC" "" ${ARGN})
     try_compile(OK
@@ -113,6 +113,14 @@ add_reopts_neg_test(neg_allow_empty_positional
     EXPECTED_DIAGNOSTIC "AllowEmpty applies to named values")
 add_reopts_neg_test(neg_allow_empty_required_int
     EXPECTED_DIAGNOSTIC "AllowEmpty needs an optional or string-like")
+add_reopts_neg_test(neg_once_positional
+    EXPECTED_DIAGNOSTIC "Once applies to named members")
+add_reopts_neg_test(neg_once_span
+    EXPECTED_DIAGNOSTIC "take no annotations")
+add_reopts_neg_test(neg_once_remainder
+    EXPECTED_DIAGNOSTIC "take no annotations")
+add_reopts_neg_test(neg_once_subcommand
+    EXPECTED_DIAGNOSTIC "take no param annotations")
 add_reopts_neg_test(neg_rename_positional
     EXPECTED_DIAGNOSTIC "Rename applies only to named members")
 add_reopts_neg_test(neg_rename_duplicate

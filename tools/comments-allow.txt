@@ -18,6 +18,9 @@
 ## Every `//` note and `#` sentence not covered by a marked kind
 ## must appear here verbatim (leading indent stripped). Reviewed in
 ## phases 1-9; append new lines to allow more, keep LC_ALL=C sorted.
+#Compile - fail tests : each neg / TU must not compile(single try_compile mechanism).
+#Per - target - freflection : reflection TUs opt in, lexer TUs stay free.
+#Two - TU ODR proof : the flag must arrive via reopts::reopts.
 // (ADR-006).
 // (`-aIx` → `a`, `I="x"`). `=` binds to exactly one
 // (`-n=5` is fine; `-an=5` is not).
@@ -211,6 +214,7 @@
 // Tokenizing engine (internal): tokens, argv/cmdline lexers, raw argv
 // Trailing-delimiter handling mirrors BasicLexer: swallow the
 // True for `[[=Explicit]]` bools: singles/longs accept values, but
+// True for `[[=Once]]` members: the option may appear at most
 // True for remainder members capturing every argv element from
 // True for span members capturing the `--` remainder. Such specs
 // True for the subcommand slot (`std::variant<...>` member). Such
@@ -458,6 +462,7 @@
 // nothing is lost. Safe at the end (yields empty). Always raw
 // of the optional/vector arms so wrapper-of-unsupported
 // once (`add, rm`), and the alternative's struct blurb.
+// once; a second match fails with `DuplicateParam`.
 // one — but a plain `static constexpr` array of literal type is.
 // only (`m` = minutes — durations have no months); anything else,
 // only accepts structural element types, and `string_view` is not

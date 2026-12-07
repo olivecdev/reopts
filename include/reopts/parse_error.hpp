@@ -37,6 +37,9 @@ namespace reopts {
         /// Extra positional input with nowhere to put it, or a `--`
         /// remainder with no borrowable argv span.
         TrailingArgsNotSupported,
+        /// A `[[=Once]]` named member appeared twice. Primary, alias, short,
+        /// and negated spellings all count as the same member.
+        DuplicateParam,
         /// Unknown subcommand name (exact primary-or-alias match failed).
         /// Kept distinct from `InvalidChoice` (reserved for value choices)
         /// so callers can distinguish "bad subcommand" from "bad value".
@@ -106,6 +109,9 @@ namespace reopts {
             break;
         case ParseErrc::TrailingArgsNotSupported:
             phrase = "trailing arguments not supported";
+            break;
+        case ParseErrc::DuplicateParam:
+            phrase = "duplicate parameter";
             break;
         case ParseErrc::NoKVSeparator:
             phrase = "missing key/value separator";

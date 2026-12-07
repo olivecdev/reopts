@@ -561,6 +561,9 @@ namespace reopts {
                             return BasicParseError<Char>{code, err, v};
                         }
                     };
+                    if (spec.is_once && seen[idx]) {
+                        return fail(ParseErrc::DuplicateParam, val);
+                    }
                     // The negated form never takes a value (`--no-sync=x`
                     // is not double negation, it is an error).
                     if (negated && has_val) {

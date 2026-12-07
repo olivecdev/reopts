@@ -120,4 +120,13 @@ namespace reopts {
     /// Spelling for `[[=AllowEmptyTag]]` lenient members.
     static constexpr auto AllowEmpty = AllowEmptyTag{};
 
+    /// At-most-once marker for named members: the option may appear at most
+    /// once (`--name x --name y` fails with `DuplicateParam`). Applies only
+    /// to named members; positionals, spans, remainders, and subcommand
+    /// slots own trailing input instead and fail the build.
+    struct OnceTag {};
+
+    /// Spelling for `[[=OnceTag]]` single-use members.
+    static constexpr auto Once = OnceTag{};
+
 } // namespace reopts

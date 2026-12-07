@@ -42,6 +42,10 @@ namespace reopts {
             return std::meta::annotations_of_with_type(member, ^^AllowEmptyTag).size() > 0;
         }
 
+        consteval bool is_once(std::meta::info member) {
+            return std::meta::annotations_of_with_type(member, ^^OnceTag).size() > 0;
+        }
+
         template <typename T>
         constexpr inline bool is_string_like_v =
             std::is_same_v<T, std::string_view> || std::is_same_v<T, std::wstring_view> ||
@@ -133,6 +137,9 @@ namespace reopts {
             // every positional from its declaration order onward (strict
             // order: positionals must appear in struct order).
             bool                              repeating;
+            // True for `[[=Once]]` members: the option may appear at most
+            // once; a second match fails with `DuplicateParam`.
+            bool                              is_once;
             // Display label for positional members (the cli-case identifier),
             // kept separate from `name`: `is_positional()` depends on `name`
             // being empty, so the label must not reuse it.
@@ -376,7 +383,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !is_remainder_annotation(Member) && !allows_empty(Member),
+                    !is_remainder_annotation(Member) && !allows_empty(Member) && !is_once(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -392,6 +399,7 @@ namespace reopts {
                 .is_remainder     = false,
                 .is_subcommand    = false,
                 .repeating        = false,
+                .is_once          = false,
                 .positional_label = std::string_view{},
                 .func             = &assign_span_capture<Struct, Member, Char>,
             };
@@ -422,6 +430,10 @@ namespace reopts {
                     "AllowEmpty applies to named values; positional emptiness is data"
                 );
                 static_assert(
+                    !is_once(Member), "Once applies to named members; positionals have no "
+                                      "repeatable spelling to guard"
+                );
+                static_assert(
                     !explicit_value,
                     "Positional bools already take values; ExplicitValue is meaningless"
                 );
@@ -443,6 +455,7 @@ namespace reopts {
                     .is_remainder     = false,
                     .is_subcommand    = false,
                     .repeating        = is_vector<MemberType>::value,
+                    .is_once          = false,
                     .positional_label = cli_name_of<Style, Member>(),
                     .func             = func,
                 };
@@ -482,6 +495,7 @@ namespace reopts {
                     .is_remainder     = false,
                     .is_subcommand    = false,
                     .repeating        = is_vector<MemberType>::value,
+                    .is_once          = is_once(Member),
                     .positional_label = std::string_view{},
                     .func             = func,
                 };
@@ -496,7 +510,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member) && !allows_empty(Member),
+                    !has_format(Member) && !allows_empty(Member) && !is_once(Member),
                 "subcommand variants take no param annotations; annotate the alternative structs "
                 "instead"
             );
@@ -521,6 +535,7 @@ namespace reopts {
                 .is_remainder     = false,
                 .is_subcommand    = true,
                 .repeating        = false,
+                .is_once          = false,
                 .positional_label = std::string_view{},
                 .func             = nullptr,
             };
@@ -533,7 +548,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member) && !allows_empty(Member),
+                    !has_format(Member) && !allows_empty(Member) && !is_once(Member),
                 "remainder members capture the trailing argv and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -549,6 +564,7 @@ namespace reopts {
                 .is_remainder     = true,
                 .is_subcommand    = false,
                 .repeating        = false,
+                .is_once          = false,
                 .positional_label = std::string_view{},
                 .func             = &assign_span_capture<Struct, Member, Char>,
             };
