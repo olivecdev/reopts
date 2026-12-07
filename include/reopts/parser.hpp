@@ -30,7 +30,8 @@ namespace reopts {
     enum class ParseErrc {
         /// Empty input: no `argv[0]`/no command-line token. Never a parse of nothing.
         NoArguments,
-        /// Empty attached or spaced value for a member that is not `optional`.
+        /// Empty attached or spaced value for a named valued member.
+        /// Strict by default; `AllowEmpty` opts into leniency.
         EmptyValue,
         /// Unparsable value, a value where presence-only was required, or an
         /// otherwise malformed parameter token.
@@ -356,7 +357,9 @@ namespace reopts {
     /// specialize `reopts::value_parser<T, Char>` for your type and each
     /// character width you parse from. The library calls it from
     /// `parse_value` — ahead of every built-in rule, but after the empty
-    /// check (so `optional<T>` still clears on empty without calling you)
+    /// check (so empty never reaches you: it is `EmptyValue` unless the
+    /// member opts into `AllowEmpty`, which short-circuits before calling
+    /// you)
     /// — which makes it work for plain, `optional`, and `vector` members
     /// alike. Failures surface as your returned `ParseErrc`
     /// (`InvalidFormat` for a bad ULID, usually). Specialize at namespace
@@ -374,8 +377,9 @@ namespace reopts {
         { value_parser<T, Char>::parse(text) } -> std::same_as<std::expected<T, ParseErrc>>;
     };
 
-    /// Generic value parser over `basic_string_view<C>`. Empty means
-    /// `nullopt` for `optional`, `EmptyValue` otherwise; a custom parser
+    /// Generic value parser over `basic_string_view<C>`. Empty is always
+    /// `EmptyValue` (strict by default; `AllowEmpty` is handled by the
+    /// `assign_*` setters, which short-circuit before calling here); a custom parser
     /// runs before every built-in. The built-ins are: same-width
     /// `string_view` borrows the input view; owning string/path types copy
     /// it; lowercase bool literals (`true/false/1/0/yes/no/on/off/y/n`)
@@ -388,11 +392,7 @@ namespace reopts {
     template <typename T, typename Char>
     constexpr std::expected<T, ParseErrc> parse_value(std::basic_string_view<Char> str) {
         if (str.empty()) {
-            if constexpr (detail::is_optional<T>::value) {
-                return std::nullopt;
-            } else {
-                return std::unexpected(ParseErrc::EmptyValue);
-            }
+            return std::unexpected(ParseErrc::EmptyValue);
         }
         // User extension point first: a `value_parser<T, Char>`
         // specialization wins over every built-in rule below.
@@ -500,9 +500,28 @@ namespace reopts {
             return std::meta::annotations_of_with_type(member, ^^Negatable).size() > 0;
         }
 
-        consteval bool rejects_empty(std::meta::info member) {
-            return std::meta::annotations_of_with_type(member, ^^RejectEmpty).size() > 0;
+        consteval bool allows_empty(std::meta::info member) {
+            return std::meta::annotations_of_with_type(member, ^^AllowEmptyTag).size() > 0;
         }
+
+        template <typename T>
+        constexpr inline bool is_string_like_v =
+            std::is_same_v<T, std::string_view> || std::is_same_v<T, std::wstring_view> ||
+            std::is_constructible_v<T, std::string_view> ||
+            std::is_constructible_v<T, std::wstring_view>;
+
+        template <typename T>
+        constexpr inline bool is_allow_empty_ok_v = is_optional<T>::value || is_string_like_v<T>;
+
+        template <typename T>
+        constexpr inline bool is_vector_allow_empty_ok_v = [] {
+            if constexpr (is_vector<T>::value) {
+                using Elem = typename T::value_type;
+                return is_optional<Elem>::value || is_string_like_v<Elem>;
+            } else {
+                return false;
+            }
+        }();
 
         consteval bool has_format(std::meta::info member) {
             return std::meta::annotations_of_with_type(member, ^^Format).size() > 0;
@@ -589,8 +608,18 @@ namespace reopts {
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
             using MemberType = typename[:type_of(Member):];
-            if constexpr (rejects_empty(Member)) {
-                if (value.empty()) {
+            if (value.empty()) {
+                if constexpr (allows_empty(Member)) {
+                    if constexpr (is_optional<MemberType>::value) {
+                        static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
+                        return std::nullopt;
+                    } else if constexpr (is_string_like_v<MemberType>) {
+                        static_cast<Struct*>(aggregate)->[:Member:] = MemberType{};
+                        return std::nullopt;
+                    } else {
+                        return ParseErrc::EmptyValue;
+                    }
+                } else {
                     return ParseErrc::EmptyValue;
                 }
             }
@@ -629,8 +658,18 @@ namespace reopts {
         ) {
             using Vec  = typename[:type_of(Member):];
             using Elem = typename Vec::value_type;
-            if constexpr (rejects_empty(Member)) {
-                if (value.empty()) {
+            if (value.empty()) {
+                if constexpr (allows_empty(Member)) {
+                    if constexpr (is_optional<Elem>::value) {
+                        static_cast<Struct*>(aggregate)->[:Member:].push_back(std::nullopt);
+                        return std::nullopt;
+                    } else if constexpr (is_string_like_v<Elem>) {
+                        static_cast<Struct*>(aggregate)->[:Member:].push_back(Elem{});
+                        return std::nullopt;
+                    } else {
+                        return ParseErrc::EmptyValue;
+                    }
+                } else {
                     return ParseErrc::EmptyValue;
                 }
             }
@@ -785,7 +824,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !is_remainder_annotation(Member) && !rejects_empty(Member),
+                    !is_remainder_annotation(Member) && !allows_empty(Member),
                 "span members capture the `--` remainder and take no annotations"
             );
             return BasicParamSpec<Char>{
@@ -827,8 +866,8 @@ namespace reopts {
             if constexpr (is_positional(Member)) {
                 static_assert(!counter, "A member cannot be both Positional and Counter");
                 static_assert(
-                    !rejects_empty(Member),
-                    "RejectEmpty applies to named values; positional emptiness is data"
+                    !allows_empty(Member),
+                    "AllowEmpty applies to named values; positional emptiness is data"
                 );
                 static_assert(
                     !explicit_value,
@@ -868,8 +907,14 @@ namespace reopts {
                 // Vectors: repeated named options accumulate.
                 constexpr bool flag = boolean && !explicit_value;
                 static_assert(
-                    !rejects_empty(Member) || (!counter && !flag && !explicit_value),
-                    "RejectEmpty needs a valued member; bool flags and counters own presence"
+                    !allows_empty(Member) || (!counter && !flag && !explicit_value),
+                    "AllowEmpty needs a valued member; bool flags and counters own presence"
+                );
+                static_assert(
+                    !allows_empty(Member) ||
+                        (is_allow_empty_ok_v<MemberType> || is_vector_allow_empty_ok_v<MemberType>),
+                    "AllowEmpty needs an optional or string-like valued member; required "
+                    "non-string members have no empty value"
                 );
                 return BasicParamSpec<Char>{
                     .name          = cli_name_of<Style, Member>(),
@@ -899,7 +944,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member) && !rejects_empty(Member),
+                    !has_format(Member) && !allows_empty(Member),
                 "subcommand variants take no param annotations; annotate the alternative structs "
                 "instead"
             );
@@ -936,7 +981,7 @@ namespace reopts {
             static_assert(
                 !is_positional(Member) && !is_counter(Member) && !has_explicit_value(Member) &&
                     !is_negatable(Member) && !has_short_names(Member) && !has_alt_names(Member) &&
-                    !has_format(Member) && !rejects_empty(Member),
+                    !has_format(Member) && !allows_empty(Member),
                 "remainder members capture the trailing argv and take no annotations"
             );
             return BasicParamSpec<Char>{

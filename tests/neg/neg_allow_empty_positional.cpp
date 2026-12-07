@@ -2,7 +2,7 @@
 #include <string>
 
 struct S {
-    [[= reopts::NoEmpty]][[= reopts::Pos]] std::string name;
+    [[= reopts::AllowEmpty]][[= reopts::Pos]] std::string name;
 };
 
 int main() {

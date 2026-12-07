@@ -88,15 +88,18 @@ namespace reopts {
         char text[256];
     };
 
-    /// Opt-in strictness for valued members: an explicitly present but
-    /// empty value (`--name=`) is `EmptyValue` instead of silently
-    /// meaning absent. Without it, empty stays absent (`nullopt`) for
-    /// `optional` members. Needs a valued member: bool flags, counters,
+    /// Opt-out leniency for valued members: an explicitly present but
+    /// empty value (`--name=`) means absent (`nullopt`) for `optional`
+    /// members, or `""` for required string-like members, instead of the
+    /// default `EmptyValue` error. Without it, empty is always an error.
+    /// Needs a valued member that can hold emptiness: `optional` (any),
+    /// required string-like, or a vector thereof. Bool flags, counters,
     /// positionals, spans, remainders, and subcommand slots own presence
-    /// or capture instead, and fail the build.
-    struct RejectEmpty {};
+    /// or capture instead, and fail the build; required non-string
+    /// members have no empty value and fail the build too.
+    struct AllowEmptyTag {};
 
-    /// Spelling for `[[=RejectEmpty]]` strict members.
-    static constexpr auto NoEmpty = RejectEmpty{};
+    /// Spelling for `[[=AllowEmptyTag]]` lenient members.
+    static constexpr auto AllowEmpty = AllowEmptyTag{};
 
 } // namespace reopts

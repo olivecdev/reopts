@@ -735,19 +735,27 @@ namespace reopts {
             }
         }
 
-        // Assign across plain, `optional` (empty clears), and `vector`
+        // Assign across plain, `optional` (empty clears with
+        // `AllowEmpty`, errors otherwise), and `vector`
         // (appends) shapes. Durations take no Format; other chrono types use
         // the effective format. Nested wrappers fail loudly (ADR-006).
         template <typename Struct, std::meta::info Member, typename Char>
         std::optional<ParseErrc> assign_chrono(
             void* aggregate, std::basic_string_view<Char> value, bool /*negated*/
         ) {
-            if constexpr (rejects_empty(Member)) {
-                if (value.empty()) {
+            using T = typename[:type_of(Member):];
+            if (value.empty()) {
+                if constexpr (allows_empty(Member)) {
+                    if constexpr (detail::is_optional<T>::value) {
+                        static_cast<Struct*>(aggregate)->[:Member:] = std::nullopt;
+                        return std::nullopt;
+                    } else {
+                        return ParseErrc::EmptyValue;
+                    }
+                } else {
                     return ParseErrc::EmptyValue;
                 }
             }
-            using T        = typename[:type_of(Member):];
             using OptInner = typename detail::unwrap_optional<T>::type;
             using VecElem  = typename detail::unwrap_vector<T>::type;
             if constexpr (detail::is_duration<T>::value) {

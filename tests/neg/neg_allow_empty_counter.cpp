@@ -1,7 +1,7 @@
 #include <reopts/reopts.hpp>
 
 struct S {
-    [[= reopts::NoEmpty]][[= reopts::Count]] int verbosity = 0;
+    [[= reopts::AllowEmpty]][[= reopts::Count]] int verbosity = 0;
 };
 
 int main() {

@@ -58,7 +58,7 @@
 // Anonymous members: `identifier_of` throws `std::meta::exception` for members
 // Any allocator: `std::pmr::vector<T>` and custom
 // Any positional a fill could consume (span excluded: it captures
-// Assign across plain, `optional` (empty clears), and `vector`
+// Assign across plain, `optional` (empty clears with
 // At most one annotation, no embedded NUL. Serves members and structs;
 // Backing array for `alt_names_of`, built by pack expansion.
 // Bare top-level variants get the same name-validity check
@@ -240,6 +240,7 @@
 // `+42` as a positional so it can be claimed as a value, but
 // `--count +42` parse as 42 (floats accept it either way).
 // `=value` rejection, presence-vs-value dispatch,
+// `AllowEmpty`, errors otherwise), and `vector`
 // `Alternate` aliases of V's alternatives, then the remainder
 // `Char=char` and `ForHelp=true`, so no setter is instantiated.
 // `Format` annotation wins. Durations have none (they parse

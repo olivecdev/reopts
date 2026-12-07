@@ -78,7 +78,8 @@ are discarded, never instantiated.
 
 `is_chrono_v` recurses through `optional`/`vector`, and the vector arm
 skips chrono-element vectors so they reach `assign_chrono` (which
-unwraps one layer: empty clears an `optional`, each occurrence appends
+unwraps one layer: empty is `EmptyValue` by default, `AllowEmpty` clears
+an `optional`, each occurrence appends
 to a `vector`; nested wrappers like `optional<vector<…>>` were never
 supported shapes and fail loudly). Positional bools are NOT flags (they
 `!is_positional` guard on the flag arm. `assign_span_capture` is defensive
@@ -178,8 +179,9 @@ from its order onward, and named repeats accumulate across matches.
 
 ## Values: `parse_value`
 
-Single-arg overload: empty → `EmptyValue` (or `nullopt`
-for `optional`); same-view borrow; `is_constructible` (owning strings,
+Single-arg overload: empty → `EmptyValue` always (strict by default;
+`AllowEmpty` is handled by the `assign_*` setters, which short-circuit
+before calling here); same-view borrow; `is_constructible` (owning strings,
 `filesystem::path`); bool literals (`true/1/yes/on/y`, …); `from_chars`
 arithmetic (wide: ASCII stack transcode, 64 B); enums via
 `enumerators_of` (**linear scan** — the old "O(log N)" claim was false);

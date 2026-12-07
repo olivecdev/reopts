@@ -61,17 +61,36 @@ namespace {
     };
 
     struct StrictEmptyArgs {
-        [[= reopts::NoEmpty]] std::optional<std::string> name;
-        std::optional<std::string>                       nick;
+        std::optional<std::string>                          name;
+        [[= reopts::AllowEmpty]] std::optional<std::string> nick;
+    };
+
+    struct LenientEmptyArgs {
+        [[= reopts::AllowEmpty]] std::optional<std::string> name;
+        [[= reopts::AllowEmpty]] std::optional<std::string> nick;
     };
 
     struct StrictVectorArgs {
-        [[= reopts::NoEmpty]] std::vector<std::string> tags;
+        std::vector<std::string> tags;
+    };
+
+    struct LenientVectorArgs {
+        [[= reopts::AllowEmpty]] std::vector<std::string> tags;
     };
 
     struct StrictDurationArgs {
-        [[= reopts::NoEmpty]] std::optional<std::chrono::seconds> wait;
-        std::string                                               input;
+        std::optional<std::chrono::seconds> wait;
+        std::string                         input;
+    };
+
+    struct LenientDurationArgs {
+        [[= reopts::AllowEmpty]] std::optional<std::chrono::seconds> wait;
+        std::string                                                  input;
+    };
+
+    struct LenientStringArgs {
+        [[= reopts::AllowEmpty]] std::string input;
+        int                                  count;
     };
 
     struct NonOwningViewArgs {
@@ -287,6 +306,16 @@ namespace {
     struct OptUlidStandinArgs {
         std::optional<UlidStandin> id;
         std::string                input;
+    };
+
+    struct LenientUlidStandinArgs {
+        [[= reopts::AllowEmpty]] std::optional<UlidStandin> id;
+        std::string                                         input;
+    };
+
+    struct LenientVecOptArgs {
+        [[= reopts::AllowEmpty]] std::pmr::vector<std::optional<int>> maybe_nums;
+        std::string                                                   input;
     };
 
     struct VecUlidStandinArgs {
@@ -521,48 +550,76 @@ int main() {
         expect(res.error().argv == "input-path");
     };
 
-    "named_reject_empty_optional_is_error"_test = [] {
+    "named_strict_default_optional_is_error"_test = [] {
         auto res = parse<StrictEmptyArgs>({"--name=", "--nick=x"});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
         expect(res.error().argv == "name");
     };
 
-    "named_reject_empty_absent_stays_absent"_test = [] {
+    "named_strict_default_absent_stays_absent"_test = [] {
         auto res = parse<StrictEmptyArgs>({"--nick=x"});
         expect(res.has_value());
         expect(!res->name.has_value());
         expect(res->nick.value() == "x");
     };
 
-    "named_optional_empty_stays_absent"_test = [] {
+    "named_allow_empty_optional_stays_absent"_test = [] {
         auto res = parse<StrictEmptyArgs>({"--name=x", "--nick="});
         expect(res.has_value());
         expect(res->name.value() == "x");
         expect(!res->nick.has_value());
     };
 
-    "named_reject_empty_vector_element_is_error"_test = [] {
+    "named_allow_empty_both_absent_stays_absent"_test = [] {
+        auto res = parse<LenientEmptyArgs>({"--name=", "--nick="});
+        expect(res.has_value());
+        expect(!res->name.has_value());
+        expect(!res->nick.has_value());
+    };
+
+    "named_allow_empty_required_string_is_empty"_test = [] {
+        auto res = parse<LenientStringArgs>({"--input=", "--count=1"});
+        expect(res.has_value());
+        expect(res->input.empty());
+        expect(res->count == 1);
+    };
+
+    "named_strict_default_vector_element_is_error"_test = [] {
         auto res = parse<StrictVectorArgs>({"--tags=a", "--tags="});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
         expect(res.error().argv == "tags");
     };
 
-    "named_reject_empty_vector_absent_is_empty"_test = [] {
+    "named_allow_empty_vector_element_is_empty"_test = [] {
+        auto res = parse<LenientVectorArgs>({"--tags=a", "--tags="});
+        expect(res.has_value());
+        expect(res->tags.size() == 2u);
+        expect(res->tags[0] == "a");
+        expect(res->tags[1].empty());
+    };
+
+    "named_strict_default_vector_absent_is_empty"_test = [] {
         auto res = parse<StrictVectorArgs>({});
         expect(res.has_value());
         expect(res->tags.empty());
     };
 
-    "named_reject_empty_duration_is_error"_test = [] {
+    "named_strict_default_duration_is_error"_test = [] {
         auto res = parse<StrictDurationArgs>({"--input=a", "--wait="});
         expect(!res.has_value());
         expect(res.error().code == reopts::ParseErrc::EmptyValue);
         expect(res.error().argv == "wait");
     };
 
-    "named_reject_empty_duration_absent_stays_absent"_test = [] {
+    "named_allow_empty_duration_stays_absent"_test = [] {
+        auto res = parse<LenientDurationArgs>({"--input=a", "--wait="});
+        expect(res.has_value());
+        expect(!res->wait.has_value());
+    };
+
+    "named_strict_default_duration_absent_stays_absent"_test = [] {
         auto res = parse<StrictDurationArgs>({"--input=a"});
         expect(res.has_value());
         expect(!res->wait.has_value());
@@ -945,9 +1002,16 @@ int main() {
         expect(res->timeouts.empty());
     };
 
-    "pmr_vector_optional_elements"_test = [] {
+    "pmr_vector_optional_elements_strict_by_default"_test = [] {
         auto res =
             parse<PmrVectorsLikeDefaultArgs>({"--input=a", "--maybe-nums=1", "--maybe-nums="});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::EmptyValue);
+        expect(res.error().argv == "maybe-nums");
+    };
+
+    "pmr_vector_optional_elements_allow_empty"_test = [] {
+        auto res = parse<LenientVecOptArgs>({"--input=a", "--maybe-nums=1", "--maybe-nums="});
         expect(res.has_value());
         expect(res->maybe_nums.size() == 2u);
         expect(res->maybe_nums[0] == std::optional<int>{1});
@@ -1725,8 +1789,11 @@ int main() {
         expect(absent.has_value());
         expect(!absent->id.has_value());
         auto empty = parse<OptUlidStandinArgs>({"--id=", "--input=x"});
-        expect(empty.has_value());
-        expect(!empty->id.has_value());
+        expect(!empty.has_value());
+        expect(empty.error().code == reopts::ParseErrc::EmptyValue);
+        auto lenient = parse<LenientUlidStandinArgs>({"--id=", "--input=x"});
+        expect(lenient.has_value());
+        expect(!lenient->id.has_value());
         auto bad = parse<OptUlidStandinArgs>({"--id=xyz", "--input=x"});
         expect(!bad.has_value());
         expect(bad.error().code == reopts::ParseErrc::InvalidFormat);

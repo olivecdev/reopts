@@ -106,7 +106,9 @@ add_reopts_neg_test(neg_empty_struct
     EXPECTED_DIAGNOSTIC "empty structs have nothing to parse")
 add_reopts_neg_test(neg_empty_help
     EXPECTED_DIAGNOSTIC "empty structs have nothing to parse")
-add_reopts_neg_test(neg_reject_empty_counter
-    EXPECTED_DIAGNOSTIC "RejectEmpty needs a valued member")
-add_reopts_neg_test(neg_reject_empty_positional
-    EXPECTED_DIAGNOSTIC "RejectEmpty applies to named values")
+add_reopts_neg_test(neg_allow_empty_counter
+    EXPECTED_DIAGNOSTIC "AllowEmpty needs a valued member")
+add_reopts_neg_test(neg_allow_empty_positional
+    EXPECTED_DIAGNOSTIC "AllowEmpty applies to named values")
+add_reopts_neg_test(neg_allow_empty_required_int
+    EXPECTED_DIAGNOSTIC "AllowEmpty needs an optional or string-like")
