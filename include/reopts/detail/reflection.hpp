@@ -111,6 +111,24 @@ namespace reopts {
             }
         }
 
+        template <std::meta::info Ann>
+        consteval std::string_view rename_view_of() {
+            constexpr auto   ann = std::meta::extract<Rename>(Ann);
+            std::string_view raw{ann.name};
+            return std::string_view{std::define_static_string(std::string{raw}), raw.size()};
+        }
+
+        template <typename Style, std::meta::info Member>
+        consteval std::string_view primary_cli_name_of() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Rename));
+            if constexpr (found.size() == 0) {
+                return cli_name_of<Style, Member>();
+            } else {
+                return rename_view_of<found[0]>();
+            }
+        }
+
         // Fixed-array annotation payloads are NUL-padded; a non-NUL byte after
         // the first NUL means truncation. Embedded NULs and control characters in
         // spellings are rejected (ADR-005).
@@ -164,6 +182,26 @@ namespace reopts {
                                      cli_spelling_valid<Style>(alt_view_of<a>(), false);
             }
             return ok;
+        }
+
+        template <typename Style, std::meta::info Member>
+        consteval bool member_rename_valid() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Rename));
+            bool ok = true;
+            template for (constexpr auto a : found) {
+                constexpr auto ann = std::meta::extract<Rename>(a);
+                ok                 = ok && fixed_payload_clean(ann.name) &&
+                                     cli_spelling_valid<Style>(rename_view_of<a>(), false);
+            }
+            return ok;
+        }
+
+        template <std::meta::info Member>
+        consteval bool single_rename_valid() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Rename));
+            return found.size() <= 1;
         }
 
         consteval bool annotation_payload_clean(Format const& ann) {
@@ -278,6 +316,31 @@ namespace reopts {
                 }
             }
             return "reopts: Alternate spellings invalid (unreachable)";
+        }
+
+        template <typename Style, std::meta::info Member>
+        consteval std::string bad_member_rename_msg() {
+            static constexpr auto found =
+                std::define_static_array(std::meta::annotations_of_with_type(Member, ^^Rename));
+            template for (constexpr auto a : found) {
+                constexpr auto ann = std::meta::extract<Rename>(a);
+                auto           v   = rename_view_of<a>();
+                if (!fixed_payload_clean(ann.name) || !cli_spelling_valid<Style>(v, false)) {
+                    return std::string("reopts: member '") + target_tag<Member>() +
+                           std::string("' has an invalid Rename spelling '") + std::string(v) +
+                           std::string(
+                               "' (at most one; must be non-empty ASCII without the "
+                               "style separator, control characters, or an embedded NUL)"
+                           );
+                }
+            }
+            return "reopts: Rename spelling invalid (unreachable)";
+        }
+
+        template <std::meta::info Member>
+        consteval std::string duplicate_rename_msg() {
+            return std::string("reopts: member '") + target_tag<Member>() +
+                   std::string("' has more than one Rename annotation (at most one)");
         }
 
         template <std::meta::info Target, typename Annotation>

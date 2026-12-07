@@ -37,6 +37,7 @@ add_reopts_test(reopts_help_tests test_help.cpp REFLECTION)
 add_reopts_test(reopts_help_chrono_tests test_help_chrono.cpp REFLECTION)
 add_reopts_test(reopts_subcommand_tests test_subcommand.cpp REFLECTION)
 add_reopts_test(reopts_remainder_tests test_remainder.cpp REFLECTION)
+add_reopts_test(reopts_rename_tests test_rename.cpp REFLECTION)
 
 # Two-TU ODR proof: the flag must arrive via reopts::reopts.
 add_executable(reopts_odr_tests test_odr_a.cpp test_odr_b.cpp)
@@ -112,3 +113,21 @@ add_reopts_neg_test(neg_allow_empty_positional
     EXPECTED_DIAGNOSTIC "AllowEmpty applies to named values")
 add_reopts_neg_test(neg_allow_empty_required_int
     EXPECTED_DIAGNOSTIC "AllowEmpty needs an optional or string-like")
+add_reopts_neg_test(neg_rename_positional
+    EXPECTED_DIAGNOSTIC "Rename applies only to named members")
+add_reopts_neg_test(neg_rename_duplicate
+    EXPECTED_DIAGNOSTIC "more than one Rename annotation")
+add_reopts_neg_test(neg_rename_empty
+    EXPECTED_DIAGNOSTIC "invalid Rename spelling")
+add_reopts_neg_test(neg_rename_with_alternate
+    EXPECTED_DIAGNOSTIC "cannot combine with Alternate")
+add_reopts_neg_test(neg_rename_negatable
+    EXPECTED_DIAGNOSTIC "cannot combine with Negatable")
+add_reopts_neg_test(neg_rename_separator
+    EXPECTED_DIAGNOSTIC "invalid Rename spelling")
+add_reopts_neg_test(neg_rename_collision
+    EXPECTED_DIAGNOSTIC "Duplicate CLI spelling")
+add_reopts_neg_test(neg_rename_remainder
+    EXPECTED_DIAGNOSTIC "Rename applies only to named members")
+add_reopts_neg_test(neg_rename_subcommand
+    EXPECTED_DIAGNOSTIC "Rename applies only to named members")

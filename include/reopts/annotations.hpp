@@ -24,6 +24,22 @@ namespace reopts {
         char name[64];
     };
 
+    /// Replacement primary spelling, e.g. `[[=reopts::Rename{"+context"}]]`.
+    /// The member matches only under this name; the identifier-derived
+    /// cli-case spelling is unused. At most one per member; must be
+    /// non-empty ASCII with no style separator or control characters.
+    /// Unlike `Alternate` a rename is the primary spelling, so it needs no
+    /// long prefix and works under bare `name=value` styles, and it may
+    /// start with `+` or `-`. Cannot combine with `Alternate`, `Negatable`,
+    /// or `Positional` on the same member, nor with span, remainder, or
+    /// subcommand members. Violations fail the build.
+    /// A fixed char array (not `string_view`): annotations must be
+    /// structural, and `string_view` is not. Mirrors `Alternate`;
+    /// overlong literals fail at the use site.
+    struct Rename {
+        char name[64];
+    };
+
     /// Positional parameter: fills in struct declaration order, not by name.
     /// A member with an empty CLI-case name is only positional with this marker.
     struct Positional {};

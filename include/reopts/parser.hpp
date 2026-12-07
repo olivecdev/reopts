@@ -535,6 +535,10 @@ namespace reopts {
             return std::meta::annotations_of_with_type(member, ^^Alternate).size() > 0;
         }
 
+        consteval bool has_rename(std::meta::info member) {
+            return std::meta::annotations_of_with_type(member, ^^Rename).size() > 0;
+        }
+
         template <typename T>
         constexpr inline bool is_required_member_v =
             !is_optional<T>::value && !std::is_same_v<T, bool> && !is_vector<T>::value;
@@ -917,7 +921,7 @@ namespace reopts {
                     "non-string members have no empty value"
                 );
                 return BasicParamSpec<Char>{
-                    .name          = cli_name_of<Style, Member>(),
+                    .name          = primary_cli_name_of<Style, Member>(),
                     .short_names   = short_names_of<Member>(),
                     .alt_names     = alt_names_of<Member>(),
                     .is_required   = is_required_member_v<MemberType> && !counter,
@@ -1059,6 +1063,27 @@ namespace reopts {
             // Validate each Alternate spelling (member aliases).
             static_assert(
                 member_alt_spellings_valid<Style, Member>(), bad_member_alt_msg<Style, Member>()
+            );
+            static_assert(
+                member_rename_valid<Style, Member>(), bad_member_rename_msg<Style, Member>()
+            );
+            static_assert(single_rename_valid<Member>(), duplicate_rename_msg<Member>());
+            static_assert(
+                !has_rename(Member) || !has_alt_names(Member),
+                "Rename replaces the primary spelling: it cannot combine with Alternate on the "
+                "same member"
+            );
+            static_assert(
+                !has_rename(Member) || !negatable,
+                "Rename cannot combine with Negatable on the same member: the negated spelling "
+                "would derive from the replaced name"
+            );
+            static_assert(
+                !has_rename(Member) || (!is_positional(Member) && !member_is_subcommand<Member>() &&
+                                        !span_member_for<Member, Char, ForHelp>() &&
+                                        !remainder_member_for<Member, Char, ForHelp>()),
+                "Rename applies only to named members: positional, subcommand, span, and "
+                "remainder members have no primary spelling to replace"
             );
             // Annotation payloads: at most one, no embedded NUL.
             static_assert(
