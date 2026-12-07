@@ -170,6 +170,21 @@ namespace reopts {
         } -> std::same_as<bool>;
     };
 
+    /// Optional style customization: bare-word help requests. A style
+    /// declares `help_request_spellings()` when a leading bare word (not a
+    /// flag) means help — prefix-less grammars, where `--help` would
+    /// otherwise bind as data. The engine reports `ParseErrc::HelpRequested`
+    /// when the first token of a struct parse classifies `Positional` and
+    /// matches a spelling via `names_equal`; flags, `name=value` pairs, and
+    /// post-`--` tokens never match. Narrow specs, both widths. Undeclared
+    /// styles parse exactly as before.
+    template <typename Style>
+    concept HasHelpRequestSpellings = requires {
+        Style::help_request_spellings().begin();
+        Style::help_request_spellings().end();
+        { *Style::help_request_spellings().begin() } -> std::convertible_to<std::string_view>;
+    };
+
     /// GNU-style CLI: `--name value`, `--name=value`, and bare `--name` for
     /// flags/counters; unknown names or shorts are `InvalidParam`. Singles are
     /// `-n value`, `-n=value`, and bare `-n`; a 1-char name can never be a `no-`

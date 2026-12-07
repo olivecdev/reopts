@@ -55,6 +55,10 @@ namespace reopts {
         /// Kept distinct from `InvalidChoice` (reserved for value choices)
         /// so callers can distinguish "bad subcommand" from "bad value".
         InvalidSubcommand,
+        /// Leading help request: the first token of a struct parse classified
+        /// `Positional` and matched a style-declared help spelling. Callers
+        /// route to help text; the parse itself consumed nothing.
+        HelpRequested,
     };
 
     /// Parse failure: a stable code plus the offending input text. All
@@ -101,6 +105,9 @@ namespace reopts {
             break;
         case ParseErrc::InvalidSubcommand:
             phrase = "unknown subcommand";
+            break;
+        case ParseErrc::HelpRequested:
+            phrase = "help requested";
             break;
         case ParseErrc::InvalidFormat:
             phrase = "invalid value for";
@@ -179,6 +186,22 @@ namespace reopts {
             out.append(name.data(), name.size());
         }
         return out;
+    }
+
+    /// Whether a bare word is a help request under a style: true when
+    /// the token matches a style-declared help spelling via the style's
+    /// own `names_equal`. For two-phase CLIs pre-scanning payload tokens;
+    /// the engine applies the same test (plus the leading-positional rule)
+    /// during the parse itself.
+    template <typename Style>
+        requires HasHelpRequestSpellings<Style>
+    bool is_help_spelling(std::string_view token) {
+        for (std::string_view spelling : Style::help_request_spellings()) {
+            if (Style::template names_equal<char>(spelling, token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Result of the top-level `parse()`: the value plus the program name
@@ -2017,6 +2040,16 @@ namespace reopts {
             return std::nullopt;
         }
 
+        template <typename Style, typename Char>
+        bool matches_help_spelling(std::basic_string_view<Char> token) {
+            for (std::string_view spelling : Style::help_request_spellings()) {
+                if (Style::template names_equal<Char>(spelling, token)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         template <typename Struct, typename Style, typename Char, typename Lex>
         std::expected<Struct, BasicParseError<Char>> parse_struct_impl(
             Lex lexer, std::span<Char const* const> raw_args, std::size_t arg_count,
@@ -2111,6 +2144,22 @@ namespace reopts {
             // above), the aggregate, and the subcommand hook when the struct
             // declares a variant member (null otherwise — dispatch never runs
             // then). The token loop itself is shared across all structs.
+            if constexpr (HasHelpRequestSpellings<Style>) {
+                if (auto first = lexer.begin(); first != lexer.end()) {
+                    detail::BasicToken<Char> token = *first;
+                    if (token.kind == detail::BasicToken<Char>::Kind::Positional &&
+                        !first.in_trailing() &&
+                        detail::matches_help_spelling<Style, Char>(token.value)) {
+                        std::basic_string_view<Char> help_argv = token.value;
+                        if constexpr (std::is_same_v<Lex, detail::BasicCmdlineLexer<Char>>) {
+                            help_argv = first.raw();
+                        }
+                        return std::expected<Struct, BasicParseError<Char>>(
+                            std::unexpect, ParseErrc::HelpRequested, help_argv
+                        );
+                    }
+                }
+            }
             Struct                           result{};
             std::array<bool, specs.size()>   seen{};
             detail::SubcommandDispatch<Char> dispatch = nullptr;
