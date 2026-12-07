@@ -31,7 +31,11 @@ target_sources(reopts INTERFACE
           include/reopts/annotations.hpp
           include/reopts/chrono.hpp
           include/reopts/help.hpp
+          include/reopts/parse_engine.hpp
+          include/reopts/parse_error.hpp
           include/reopts/parser.hpp
+          include/reopts/parse_spec.hpp
+          include/reopts/parse_value.hpp
           include/reopts/style.hpp
           include/reopts/detail/chunk_words_view.hpp
           include/reopts/detail/lexer.hpp

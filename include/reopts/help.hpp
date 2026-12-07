@@ -6,7 +6,7 @@
 // struct. See ADR-001 and ADR-010.
 
 #include "reopts/detail/reflection.hpp"
-#include "reopts/parser.hpp"
+#include "reopts/parse_spec.hpp"
 
 #include <optional>
 #include <string>

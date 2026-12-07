@@ -9,7 +9,7 @@
 // overrides). Include this header for chrono members; it keeps <chrono> and
 // <spanstream> out of the default include path (ADR-006).
 
-#include "reopts/parser.hpp"
+#include "reopts/parse_spec.hpp"
 
 #include <chrono>
 #include <cstdint>

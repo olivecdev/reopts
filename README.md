@@ -116,25 +116,30 @@ are **required**; `std::optional`, `std::vector`, `bool`, and counters are optio
 | `[[=reopts::Remainder]] std::span<const char* const>` | Remainder (first positional onward) | `tyr add …` | No (empty) |
 | `std::variant<…>` member | Subcommand | `tool add …` | iff non-`optional` |
 
-Shorts (`-v`), aliases (`--verbose`), explicit values (`--sync=false`), and negation
-(`--no-sync`) are annotations, not types — see below.
+Shorts (`-v`), aliases (`--verbose`), renames (`Rename`), explicit values (`--sync=false`), negation
+(`--no-sync`), lenient empty (`AllowEmpty`), and remainder capture (`Remainder`) are annotations, not types — see below.
 
 See the public headers for the full contract (`include/reopts/reopts.hpp`
-facade; `parser.hpp` for entry points, errors, and custom value types;
+facade; `parse_error.hpp` for errors; `parse_value.hpp` for custom value
+types; `parse_spec.hpp` for the spec/schema; `parse_engine.hpp` for entry
+points (`parser.hpp` is the umbrella including all four;
 `style.hpp` for styles and matching grammar; `annotations.hpp` for the
 vocabulary; `chrono.hpp` for date/time; `help.hpp` for help),
 [`docs/parser.md`](docs/parser.md)
 and [`docs/lexer.md`](docs/lexer.md) for the engine internals, [`docs/adr.md`](docs/adr.md)
 for architectural decisions, [`docs/fuzzing.md`](docs/fuzzing.md)
 for the fuzzing setup, [`docs/nix.md`](docs/nix.md) for the nix devshell,
-[`include/reopts/parser.hpp`](include/reopts/parser.hpp) (`value_parser`) for custom
+[`include/reopts/parse_value.hpp`](include/reopts/parse_value.hpp) (`value_parser`) for custom
 value types, [`docs/packaging.md`](docs/packaging.md) for install /
 `find_package` / CPS export, and [`docs/bench.md`](docs/bench.md) for the
 lyra compile-time/runtime comparison.
 
 ## Annotations
 
-Nine structs in `reopts/annotations.hpp` — the whole user vocabulary:
+Eleven structs in `reopts/annotations.hpp` — the whole user vocabulary
+(`Short`, `Alternate`, `Rename`, `Positional`/`Pos`, `Counter`/`Count`,
+`ExplicitValue`/`Explicit`, `Negatable`/`No`, `Format`, `RemainderTag`/`Remainder`,
+`Help`, `AllowEmptyTag`/`AllowEmpty`):
 
 ```cpp
 struct Tool {
@@ -154,13 +159,18 @@ struct Tool {
     [[=reopts::Format{"%d.%m.%Y"}]] std::chrono::sys_days date; // explicit Format overrides the %Y-%m-%d default
 
     [[=reopts::Help{"What to do"}]] std::string action;      // help text
+
+    [[=reopts::Rename{"+context"}]] std::string ctx;           // primary spelling replaced
+    [[=reopts::AllowEmpty]] std::optional<std::string> note;   // --note= means nullopt
+    [[=reopts::Remainder]] std::span<char const* const> rest; // trailing argv from first positional on
 };
 ```
 
 Duplicate spellings across names, shorts, aliases, and negated names are a **build
 error**. Grammar details (clusters, `=` binding, spaced-value lookahead, negation,
-`--` handling, PowerShell) live in [`include/reopts/parser.hpp`](include/reopts/parser.hpp)
-(`parse`) and [`include/reopts/style.hpp`](include/reopts/style.hpp).
+`--` handling, PowerShell) live in [`include/reopts/parse_engine.hpp`](include/reopts/parse_engine.hpp)
+(`parse`), [`include/reopts/parse_spec.hpp`](include/reopts/parse_spec.hpp) (spec/schema),
+and [`include/reopts/style.hpp`](include/reopts/style.hpp).
 
 ## Subcommands as `std::variant`
 
@@ -260,4 +270,4 @@ if (!options) {
 }
 ```
 
-See [`include/reopts/parser.hpp`](include/reopts/parser.hpp) (`ParseErrc`, `message`) for the full code table.
+See [`include/reopts/parse_error.hpp`](include/reopts/parse_error.hpp) (`ParseErrc`, `message`) for the full code table.
