@@ -252,4 +252,4 @@ with a jump table was measured and rejected.
 | `detail/lexer.hpp` | tokenizing engine (see `docs/lexer.md`) |
 | `detail/reflection.hpp` | shared consteval queries (names, alternates, subcommand enumeration) |
 | `detail/chunk_words_view.hpp` | cli-case word splitting |
-| `help.hpp` | runtime `help_message` + translator seam |
+| `help.hpp` | runtime `help_message`, `help_global_with_subcommands`, `subcommand_help_for` + translator seam |

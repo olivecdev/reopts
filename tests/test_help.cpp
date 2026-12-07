@@ -102,6 +102,12 @@ namespace {
         [[= reopts::Pos]] std::string file = {};
     };
 
+    struct[[= reopts::Help{"Wipe things."}]][[= reopts::Alternate{"rm"}]] Wipe {
+        [[= reopts::Pos]] std::string file = {};
+    };
+
+    using AliasedVerbs = std::variant<Stage, Wipe>;
+
     using Verbs = std::variant<Stage, Drop>;
 
     bool contains(std::string_view hay, std::string_view needle) {
@@ -198,5 +204,52 @@ int main() {
         expect(contains(m, "[Repo name]"));
         expect(contains(m, "--repo <value>") && !contains(m, "[--repo"));
         expect(!contains(m, "[<args...>]"));
+    };
+
+    "subcommand_help_for_primary_renders_prog_spelling"_test = [] {
+        std::optional<std::string> m = reopts::subcommand_help_for<Verbs>("tool", "stage");
+        expect(m.has_value());
+        expect(m->substr(0, m->find('\n')) == "Usage: tool stage <file>");
+        expect(contains(*m, "Stage things."));
+        expect(contains(*m, "<file>"));
+    };
+
+    "subcommand_help_for_alias_renders_primary_spelling"_test = [] {
+        std::optional<std::string> m = reopts::subcommand_help_for<AliasedVerbs>("tool", "rm");
+        expect(m.has_value());
+        expect(m->substr(0, m->find('\n')) == "Usage: tool wipe <file>");
+        expect(contains(*m, "Wipe things."));
+    };
+
+    "subcommand_help_for_unknown_is_nullopt"_test = [] {
+        expect(!reopts::subcommand_help_for<Verbs>("tool", "frobnicate").has_value());
+    };
+
+    "subcommand_help_for_empty_is_nullopt"_test = [] {
+        expect(!reopts::subcommand_help_for<Verbs>("tool", "").has_value());
+    };
+
+    "subcommand_help_for_optional_variant"_test = [] {
+        std::optional<std::string> m =
+            reopts::subcommand_help_for<std::optional<Verbs>>("tool", "drop");
+        expect(m.has_value());
+        expect(m->substr(0, m->find('\n')) == "Usage: tool drop <file>");
+        expect(contains(*m, "Drop things."));
+    };
+
+    "subcommand_help_for_matching_is_style_decided"_test = [] {
+        expect(!reopts::subcommand_help_for<Verbs>("tool", "STAGE").has_value());
+        std::optional<std::string> folded =
+            reopts::subcommand_help_for<Verbs, reopts::PowerShellStyle>("tool", "STAGE");
+        expect(folded.has_value());
+        expect(contains(*folded, "Stage things."));
+    };
+
+    "subcommand_help_for_translates_human_text"_test = [] {
+        auto bracket = [](std::string_view s) { return "[" + std::string{s} + "]"; };
+        std::optional<std::string> m = reopts::subcommand_help_for<Verbs>("tool", "stage", bracket);
+        expect(m.has_value());
+        expect(contains(*m, "[Stage things.]"));
+        expect(contains(*m, "tool stage"));
     };
 }

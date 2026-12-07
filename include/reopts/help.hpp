@@ -8,7 +8,9 @@
 #include "reopts/detail/reflection.hpp"
 #include "reopts/parser.hpp"
 
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace reopts {
 
@@ -578,6 +580,53 @@ namespace reopts {
             out += '\n';
         }
         return out;
+    }
+
+    /// Two-phase verb help: `V` enumerates the verbs dispatched from a
+    /// remainder (as in `help_global_with_subcommands`), `spelling` is the
+    /// verb token. Renders the match via `help_message<Alt>` under `prog`
+    /// plus the primary name when `spelling` dispatches under `Style`,
+    /// `nullopt` otherwise. Matching mirrors `parse_variant_alt`:
+    /// primary name then `Alternate` aliases, first wins, empty never
+    /// matches. `tr` sees only human sentences, as in `help_message`.
+    /// Runtime, allocates: the cold-path exception to zero-alloc.
+    template <typename V, typename Style = GNUStyle, typename Translator = identity_translator>
+    std::optional<std::string> subcommand_help_for(
+        std::string_view prog, std::string_view spelling, Translator&& tr = Translator{}
+    ) {
+        using U = typename detail::subcommand_variant_of<V>::type;
+        static_assert(
+            detail::is_variant<U>::value,
+            "reopts: subcommand_help_for needs a std::variant (or optional thereof)"
+        );
+        static_assert(
+            detail::variant_names_valid<Style, U>(), detail::variant_names_msg<Style, U>()
+        );
+        if (spelling.empty()) {
+            return std::nullopt;
+        }
+        static constexpr auto alts = detail::variant_alternatives<U>::infos();
+        template for (constexpr auto a : alts) {
+            bool named = Style::template names_equal<char>(
+                detail::subcommand_primary_name<Style, a>(), spelling
+            );
+            if (!named) {
+                for (std::string_view alias : detail::alt_names_of<a>()) {
+                    if (Style::template names_equal<char>(alias, spelling)) {
+                        named = true;
+                        break;
+                    }
+                }
+            }
+            if (named) {
+                return help_message<typename[:a:], Style>(
+                    std::string{prog} + " " +
+                        std::string{detail::subcommand_primary_name<Style, a>()},
+                    std::forward<Translator>(tr)
+                );
+            }
+        }
+        return std::nullopt;
     }
 
 } // namespace reopts
