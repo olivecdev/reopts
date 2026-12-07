@@ -221,6 +221,7 @@
 // True when the current token needed dequoting but exceeded
 // True when two specs claim the same spelling through any of
 // Two's-complement bound (max + 1); fits: a signed Rep
+// Type-level `Rename` on a subcommand alternative is rejected: a
 // Umbrella facade for the full public API: `parse()` into `Parsed<T>`
 // Unit-suffix durations (`500ms`, `2s`, `1min`, bare numbers in the
 // Unsupported-payload gate: is this payload actually parseable — a duration, or a
@@ -239,6 +240,7 @@
 // Wrappers recurse to the plain chrono routing; without this header
 // `+42` as a positional so it can be claimed as a value, but
 // `--count +42` parse as 42 (floats accept it either way).
+// `-` prefix, names an undisdispatchable subcommand), so verbs are
 // `=value` rejection, presence-vs-value dispatch,
 // `AllowEmpty`, errors otherwise), and `vector`
 // `Alternate` aliases of V's alternatives, then the remainder
@@ -503,6 +505,8 @@
 // remainder starts at the subcommand's first arg. Safe at the end
 // remaining command-line view. Exactly one side is live per call;
 // remap it to the caller's raw slice. Inner
+// renamed by renaming the type, never by annotation.
+// renamed verb silently changes the documented surface (or, with a
 // rendering. The engine underneath (`detail::parse_struct` et al.) is
 // renders via its own `help_message<Alt>("prog sub")`; here just the
 // report `InvalidFormat`, not `InvalidParam`.
