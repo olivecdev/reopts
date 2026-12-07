@@ -1480,6 +1480,10 @@ int main() {
             "unknown subcommand 'add'"
         );
         expect(
+            reopts::message(BasicParseError<char>{ParseErrc::HelpRequested, "--help"}) ==
+            "help requested '--help'"
+        );
+        expect(
             reopts::message(BasicParseError<char>{ParseErrc::InvalidFormat, "port"}) ==
             "invalid value for 'port'"
         );

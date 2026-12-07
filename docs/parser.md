@@ -214,10 +214,21 @@ support durations on this toolchain, so it would be silently dead).
 and `MissingParamPrefix` (**reserved, currently unused**),
 `MissingRequiredParam`, `TrailingArgsNotSupported`, `InvalidParam`,
 `InvalidSubcommand` (kept distinct from `InvalidChoice`: bad subcommand
-vs. bad value). `BasicParseError<Char>{code, argv}` borrows the offending
+vs. bad value), `HelpRequested` (leading help word under a style that
+declares `help_request_spellings()`; see below). `BasicParseError<Char>{code, argv}` borrows the offending
 argv element (narrow missing-required borrows the spec name).
 `message(err)` renders a short phrase plus the quoted text when present —
 the only error-path API that allocates (cold path, like `help_message`).
+
+A style opts into bare-word help requests by declaring
+`help_request_spellings()` (narrow specs, any width): when the first token
+of a struct parse classifies `Positional` and matches a spelling via the
+style's `names_equal`, the parse yields `HelpRequested` instead of parsing.
+Flags, `name=value` pairs, and post-`--` tokens never match; matching is
+case-sensitive or folding per the style. Undeclared styles parse exactly as
+before, so prefix styles (where `--help` is a flag owned by members) need
+nothing. Probe the same test from a pre-scan with
+`is_help_spelling<Style>(token)`.
 
 ## Compile-time architecture
 

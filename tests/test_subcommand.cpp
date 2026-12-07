@@ -1,3 +1,4 @@
+#include <array>
 #include <boost/ut.hpp>
 #include <optional>
 #include <reopts/annotations.hpp>
@@ -52,6 +53,65 @@ namespace {
     struct WTool {
         bool                    verbose = false;
         std::variant<Put, Drop> cmd;
+    };
+
+    struct HelpWordStyle {
+        template <typename C>
+        static constexpr reopts::BasicLexerConfig<C> lexer_config() {
+            if constexpr (std::is_same_v<C, char>) {
+                return {
+                    .long_prefix           = "",
+                    .short_prefix          = '\0',
+                    .param_value_separator = '=',
+                    .trailing_delimiter    = "--"
+                };
+            } else {
+                return {
+                    .long_prefix           = L"",
+                    .short_prefix          = L'\0',
+                    .param_value_separator = L'=',
+                    .trailing_delimiter    = L"--"
+                };
+            }
+        }
+
+        static constexpr std::string convert_identifier_to_cli_case(std::string_view id) {
+            return reopts::GNUStyle::convert_identifier_to_cli_case(id);
+        }
+
+        static constexpr std::wstring convert_identifier_to_cli_case(std::wstring_view id) {
+            return reopts::GNUStyle::convert_identifier_to_cli_case(id);
+        }
+
+        template <typename C>
+        static constexpr std::basic_string_view<C> negation_prefix() {
+            return {};
+        }
+
+        template <typename C>
+        static constexpr bool names_equal(std::string_view spec, std::basic_string_view<C> token) {
+            return reopts::GNUStyle::template names_equal<C>(spec, token);
+        }
+
+        static constexpr std::array<std::string_view, 2> help_request_spellings() {
+            return {"--help", "-h"};
+        }
+    };
+
+    static_assert(reopts::CliStyle<HelpWordStyle, char>);
+    static_assert(reopts::CliStyle<HelpWordStyle, wchar_t>);
+
+    struct HelpWordOut {
+        std::string output;
+    };
+
+    struct HelpWordNotes {
+        [[= reopts::Pos]] std::vector<std::string> words;
+    };
+
+    struct HelpWordTool {
+        bool                      verbose = false;
+        std::variant<Add, Remove> cmd;
     };
 
     template <typename Struct>
@@ -342,5 +402,123 @@ int main() {
         std::string first = m.substr(0, m.find('\n'));
         expect(first == "Usage: tool [<add|remove>]");
         expect(contains(m, "Commands:\n"));
+    };
+
+    "help_request_after_dispatch_reports_token"_test = [] {
+        char const*                  argv[] = {"add", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<Cmds, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+        expect(res.error().argv == "--help");
+    };
+
+    "help_request_short_spelling_via_alias"_test = [] {
+        char const*                  argv[] = {"rm", "-h"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<Cmds, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+        expect(res.error().argv == "-h");
+    };
+
+    "help_request_in_member_slot"_test = [] {
+        char const*                  argv[] = {"add", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<HelpWordTool, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+    };
+
+    "help_request_plain_struct_leading"_test = [] {
+        char const*                  argv[] = {"--help"};
+        std::span<char const* const> span{argv, 1};
+        auto                         res = reopts::parse_args<HelpWordNotes, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+    };
+
+    "help_request_unknown_verb_stays_invalid"_test = [] {
+        char const*                  argv[] = {"bogus", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<Cmds, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
+        expect(res.error().argv == "bogus");
+    };
+
+    "help_request_absent_payload_reports_missing_not_help"_test = [] {
+        std::span<char const* const> empty_span{};
+        auto empty = reopts::parse_args<HelpWordNotes, HelpWordStyle>(empty_span);
+        expect(empty.has_value());
+        expect(empty->words.empty());
+        char const*                  argv[] = {"rm"};
+        std::span<char const* const> span{argv, 1};
+        auto                         bare = reopts::parse_args<Cmds, HelpWordStyle>(span);
+        expect(!bare.has_value());
+        expect(bare.error().code == reopts::ParseErrc::MissingRequiredParam);
+    };
+
+    "help_request_non_leading_binds"_test = [] {
+        char const*                  argv[] = {"x", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<HelpWordNotes, HelpWordStyle>(span);
+        expect(res.has_value());
+        expect(res->words == std::vector<std::string>{"x", "--help"});
+    };
+
+    "help_request_value_position_binds"_test = [] {
+        char const*                  argv[] = {"output=--help"};
+        std::span<char const* const> span{argv, 1};
+        auto                         res = reopts::parse_args<HelpWordOut, HelpWordStyle>(span);
+        expect(res.has_value());
+        expect(res->output == "--help");
+    };
+
+    "help_request_after_delimiter_is_data"_test = [] {
+        char const*                  argv[] = {"--", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<HelpWordNotes, HelpWordStyle>(span);
+        expect(res.has_value());
+        expect(res->words == std::vector<std::string>{"--help"});
+    };
+
+    "help_request_opt_in_only"_test = [] {
+        char const*                  argv[] = {"add", "--help"};
+        std::span<char const* const> span{argv, 2};
+        auto                         res = reopts::parse_args<Cmds>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidParam);
+        char const*                  bare[] = {"--help"};
+        std::span<char const* const> bspan{bare, 1};
+        auto                         plain = reopts::parse_args<HelpWordOut>(bspan);
+        expect(!plain.has_value());
+        expect(plain.error().code == reopts::ParseErrc::InvalidParam);
+    };
+
+    "help_request_cmdline_parity"_test = [] {
+        auto res = reopts::parse<Cmds, HelpWordStyle>(std::string_view{"prog add --help"});
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+        expect(res.error().argv == "--help");
+        auto quoted = reopts::parse<Cmds, HelpWordStyle>(std::string_view{"prog add \"--help\""});
+        expect(!quoted.has_value());
+        expect(quoted.error().code == reopts::ParseErrc::HelpRequested);
+    };
+
+    "help_request_wide"_test = [] {
+        wchar_t const*                  wargv[] = {L"put", L"--help"};
+        std::span<wchar_t const* const> span{wargv, 2};
+        auto res = reopts::parse_args<std::variant<Put, Drop>, HelpWordStyle>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::HelpRequested);
+    };
+
+    "is_help_spelling_matches_declared_only"_test = [] {
+        expect(reopts::is_help_spelling<HelpWordStyle>("--help"));
+        expect(reopts::is_help_spelling<HelpWordStyle>("-h"));
+        expect(!reopts::is_help_spelling<HelpWordStyle>("help"));
+        expect(!reopts::is_help_spelling<HelpWordStyle>(""));
+        expect(!reopts::is_help_spelling<HelpWordStyle>("--hel"));
     };
 }
