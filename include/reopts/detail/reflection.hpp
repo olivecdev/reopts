@@ -474,6 +474,24 @@ namespace reopts {
             return ok;
         }
 
+        // Type-level `Rename` on a subcommand alternative is rejected: a
+        // renamed verb silently changes the documented surface (or, with a
+        // `-` prefix, names an undisdispatchable subcommand), so verbs are
+        // renamed by renaming the type, never by annotation.
+        template <std::meta::info Alt>
+        consteval bool subcommand_no_rename_valid() {
+            return std::meta::annotations_of_with_type(Alt, ^^Rename).size() == 0;
+        }
+
+        template <std::meta::info Alt>
+        consteval std::string subcommand_rename_msg() {
+            return std::string("reopts: subcommand alternative '") + target_tag<Alt>() +
+                   std::string(
+                       "' has a Rename annotation; rename the type itself, Rename "
+                       "applies only to members"
+                   );
+        }
+
         // Variant-level check over alternatives: per-alternative
         // spelling validity plus pairwise uniqueness. Asserted for bare
         // top-level variants in both `parse_variant_alt` overloads and, via
@@ -483,7 +501,8 @@ namespace reopts {
             static constexpr auto alts = variant_alternatives<V>::infos();
             bool                  ok   = true;
             template for (constexpr auto a : alts) {
-                ok = ok && subcommand_alt_spellings_valid<Style, a>();
+                ok = ok && subcommand_alt_spellings_valid<Style, a>() &&
+                     subcommand_no_rename_valid<a>();
                 template for (constexpr auto b : alts) {
                     if constexpr (!std::is_same_v<typename[:a:], typename[:b:]>) {
                         ok = ok && first_spelling_collision<Style, a, b>().empty();
@@ -512,6 +531,9 @@ namespace reopts {
                                "' has an empty/non-ASCII name or alias (aliases: no "
                                "style separator/control characters, never dash-prefixed)"
                            );
+                }
+                if (!subcommand_no_rename_valid<a>()) {
+                    return subcommand_rename_msg<a>();
                 }
                 template for (constexpr auto b : alts) {
                     if constexpr (!std::is_same_v<typename[:a:], typename[:b:]>) {

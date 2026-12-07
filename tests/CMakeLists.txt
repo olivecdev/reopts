@@ -131,3 +131,5 @@ add_reopts_neg_test(neg_rename_remainder
     EXPECTED_DIAGNOSTIC "Rename applies only to named members")
 add_reopts_neg_test(neg_rename_subcommand
     EXPECTED_DIAGNOSTIC "Rename applies only to named members")
+add_reopts_neg_test(neg_rename_subcommand_alt
+    EXPECTED_DIAGNOSTIC "rename the type itself")
