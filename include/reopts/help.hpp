@@ -103,7 +103,13 @@ namespace reopts {
                 }
                 first        = false;
                 auto primary = subcommand_primary_name<Style, a>();
-                s.append(primary.data(), primary.size());
+                // constraints: GCC 16.2 rejects the literal's address in the constexpr
+                // evaluator under -fsanitize=address,undefined, so copy characters instead
+                // of passing the pointer to std::string::append.
+                // Remove when the constexpr evaluator accepts that address under sanitizers.
+                for (char const piece : primary) {
+                    s.push_back(piece);
+                }
             }
             return std::string_view{std::define_static_string(s), s.size()};
         }
