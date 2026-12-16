@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+
+# The test suite reflects over the headers (P2996), so it needs the
+# reflection-capable compiler explicitly.
+export CC = gcc-16
+export CXX = g++-16
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@

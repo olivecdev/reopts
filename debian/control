@@ -1,0 +1,27 @@
+Source: reopts
+Section: libdevel
+Priority: optional
+Maintainer: Carlos Nihelton <cnihelton@ubuntu.com>
+Homepage: https://github.com/olivecdev/reopts
+Vcs-Git: https://github.com/olivecdev/reopts.git
+Vcs-Browser: https://github.com/olivecdev/reopts
+Build-Depends: cmake,
+               debhelper-compat (= 14),
+               g++-16,
+               libboost-ext-ut-dev,
+               ninja-build
+Rules-Requires-Root: no
+Standards-Version: 4.7.4
+
+Package: libreopts-dev
+Architecture: all
+Depends: ${misc:Depends}
+Description: C++26 static-reflection command line parser (header-only)
+ Declarative command line parser for C++26 built on static reflection
+ (P2996): describe the CLI as annotated structs and get parsing, help,
+ and error messages. Single header-only CMake target (reopts::reopts,
+ which carries -freflection on GCC 16+) with CMake config and CPS
+ package files.
+ .
+ This package carries the development headers only; there is no runtime
+ library to link.
