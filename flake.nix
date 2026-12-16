@@ -1,5 +1,19 @@
+#
+#                                                             ░██               
+#                                                             ░██               
+#                ░██░████  ░███████   ░███████  ░████████  ░████████  ░███████  
+#░██████ ░██████ ░███     ░██    ░██ ░██    ░██ ░██    ░██    ░██    ░██        
+#                ░██      ░█████████ ░██    ░██ ░██    ░██    ░██     ░███████  
+#                ░██      ░██        ░██    ░██ ░███   ░██    ░██           ░██ 
+#                ░██       ░███████   ░███████  ░██░█████      ░████  ░███████  
+#                                               ░██                             
+#                                               ░██                             
+#
+#   SPDX-FileCopyrightText: 2026 Carlos Nihelton <cn@olivec.dev>
+#   SPDX-License-Identifier: Apache-2.0
+#
 {
-  description = "C++ environment for reopts with Nix";
+  description = "reopts - C++26 static-reflection command line parser (headers and dev shell)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -16,8 +30,41 @@
       system:
       let
         pkgs = import nixpkgs { inherit system; };
+
+        reopts = pkgs.gcc16Stdenv.mkDerivation {
+          pname = "reopts";
+          # Must match project(VERSION ...) in CMakeLists.txt.
+          version = "0.0.1";
+
+          # Tracked sources only (build/ is gitignored, so no local build
+          # trees leak into the store).
+          src = self;
+
+          nativeBuildInputs = with pkgs; [
+            cmake
+            ninja
+          ];
+
+          # Header-only: no runtime dependencies. The test suite stays off
+          # (it needs the reflection-capable compiler plus the ut mirror
+          # network); downstream suites exercise the headers.
+          cmakeFlags = [
+            "-DCMAKE_BUILD_TYPE=Release"
+            "-DREOPTS_BUILD_TESTS=OFF"
+          ];
+
+          meta = with pkgs.lib; {
+            description = "C++26 static-reflection command line parser (header-only)";
+            homepage = "https://github.com/olivecdev/reopts";
+            license = licenses.asl20;
+            platforms = platforms.linux;
+          };
+        };
       in
       {
+        packages.reopts = reopts;
+        packages.default = reopts;
+
         devShells.default = pkgs.mkShell {
           # Development time executables
           nativeBuildInputs = with pkgs; [
