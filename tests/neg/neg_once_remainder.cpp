@@ -3,7 +3,7 @@
 #include <string>
 
 struct S {
-    std::string                                          mode;
+    std::string                                                            mode;
     [[= reopts::Once]][[= reopts::Remainder]] std::span<char const* const> rest;
 };
 

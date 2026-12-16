@@ -7,7 +7,7 @@ struct Add {
 };
 
 struct S {
-    std::string                       mode;
+    std::string                          mode;
     [[= reopts::Once]] std::variant<Add> cmd;
 };
 
