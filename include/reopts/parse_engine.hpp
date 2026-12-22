@@ -373,13 +373,13 @@ namespace reopts {
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
             std::basic_string_view<Char> tok, std::span<Char const* const> rest,
-            BasicLexerConfig<Char> cfg
+            std::span<Char const* const> anchor, BasicLexerConfig<Char> cfg
         );
 
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
             std::basic_string_view<Char> tok, std::basic_string_view<Char> rest,
-            BasicLexerConfig<Char> cfg
+            std::basic_string_view<Char> anchor, BasicLexerConfig<Char> cfg
         );
 
         // Subcommand remainder, normalized across lexer kinds: the argv
@@ -392,6 +392,8 @@ namespace reopts {
         struct SubcommandRemainder {
             std::span<Char const* const> args{};
             std::basic_string_view<Char> cmdline{};
+            std::span<Char const* const> anchor_args{};
+            std::basic_string_view<Char> anchor_cmdline{};
             bool                         from_cmdline = false;
         };
 
@@ -412,10 +414,13 @@ namespace reopts {
         ) {
             constexpr auto slot = detail::subcommand_member_of<Struct>();
             using Variant = typename detail::subcommand_variant_of<typename[:type_of(slot):]>::type;
-            auto sub =
-                remainder.from_cmdline ?
-                    detail::parse_variant_alt<Variant, Style, Char>(name, remainder.cmdline, cfg) :
-                    detail::parse_variant_alt<Variant, Style, Char>(name, remainder.args, cfg);
+            auto sub      = remainder.from_cmdline ?
+                                detail::parse_variant_alt<Variant, Style, Char>(
+                                    name, remainder.cmdline, remainder.anchor_cmdline, cfg
+                                ) :
+                                detail::parse_variant_alt<Variant, Style, Char>(
+                                    name, remainder.args, remainder.anchor_args, cfg
+                                );
             if (!sub) {
                 return sub.error();
             }
@@ -750,10 +755,13 @@ namespace reopts {
                     if (dispatch_subcommand != nullptr) {
                         detail::SubcommandRemainder<Char> remainder{};
                         if constexpr (std::is_same_v<Lex, detail::BasicLexer<Char>>) {
-                            remainder.args = it.remaining_args();
+                            std::size_t consumed = raw_args.size() - it.remaining_args().size() - 1;
+                            remainder.args       = raw_args.subspan(consumed + 1);
+                            remainder.anchor_args = raw_args.subspan(consumed);
                         } else {
-                            remainder.cmdline      = it.remaining();
-                            remainder.from_cmdline = true;
+                            remainder.cmdline        = it.remaining();
+                            remainder.anchor_cmdline = it.remaining_from_current();
+                            remainder.from_cmdline   = true;
                         }
                         if (auto err =
                                 dispatch_subcommand(aggregate, token.value, remainder, cfg)) {
@@ -764,7 +772,7 @@ namespace reopts {
                                 if (err->code == ParseErrc::InvalidSubcommand &&
                                     err->argv.data() == token.value.data() &&
                                     err->argv.size() == token.value.size()) {
-                                    return BasicParseError<Char>{err->code, raw_whole()};
+                                    err->argv = raw_whole();
                                 }
                             }
                             return err;
@@ -1086,6 +1094,27 @@ namespace reopts {
             );
         }
 
+        // Subcommand dispatch context: the innermost failing dispatch owns
+        // the anchor, so an outer level only fills an empty remainder.
+        template <typename Char, typename Anchor>
+        void attach_dispatch_context(BasicParseError<Char>& err, Anchor anchor) {
+            bool empty = false;
+            std::visit(
+                [&](auto const& slot) {
+                    if constexpr (
+                        std::is_same_v<std::remove_cvref_t<decltype(slot)>, std::monostate>
+                    ) {
+                        empty = true;
+                    }
+                },
+                err.remainder
+            );
+            if (empty) {
+                err.remainder = anchor;
+            }
+            ++err.depth;
+        }
+
         // Shared subcommand match+parse: Style-decided match of `tok`
         // against the primary cli-case type names and type-level
         // `Alternate` aliases of V's alternatives, then the remainder
@@ -1096,7 +1125,7 @@ namespace reopts {
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
             std::basic_string_view<Char> tok, std::span<Char const* const> rest,
-            BasicLexerConfig<Char> cfg
+            std::span<Char const* const> anchor, BasicLexerConfig<Char> cfg
         ) {
             // Bare top-level variants get the same name-validity check
             // as member subcommand slots — an unroutable alternative is a
@@ -1107,9 +1136,9 @@ namespace reopts {
             // An empty token (explicit `""` argv element) never matches
             // a spelling — it is InvalidSubcommand, not a dispatch.
             if (tok.empty()) {
-                return std::expected<V, BasicParseError<Char>>(
-                    std::unexpect, ParseErrc::InvalidSubcommand, tok
-                );
+                BasicParseError<Char> err{ParseErrc::InvalidSubcommand, tok};
+                err.remainder = anchor;
+                return std::unexpected(std::move(err));
             }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
@@ -1126,28 +1155,30 @@ namespace reopts {
                 if (named) {
                     auto sub = parse_struct<typename[:a:], Style, Char>(rest, cfg, false);
                     if (!sub) {
-                        return std::unexpected(sub.error());
+                        BasicParseError<Char> err = sub.error();
+                        attach_dispatch_context(err, anchor);
+                        return std::unexpected(std::move(err));
                     }
                     return V{std::move(*sub)};
                 }
             }
-            return std::expected<V, BasicParseError<Char>>(
-                std::unexpect, ParseErrc::InvalidSubcommand, tok
-            );
+            BasicParseError<Char> err{ParseErrc::InvalidSubcommand, tok};
+            err.remainder = anchor;
+            return std::unexpected(std::move(err));
         }
 
         template <typename V, typename Style, typename Char>
         std::expected<V, BasicParseError<Char>> parse_variant_alt(
             std::basic_string_view<Char> tok, std::basic_string_view<Char> rest,
-            BasicLexerConfig<Char> cfg
+            std::basic_string_view<Char> anchor, BasicLexerConfig<Char> cfg
         ) {
             static_assert(
                 detail::variant_names_valid<Style, V>(), detail::variant_names_msg<Style, V>()
             );
             if (tok.empty()) {
-                return std::expected<V, BasicParseError<Char>>(
-                    std::unexpect, ParseErrc::InvalidSubcommand, tok
-                );
+                BasicParseError<Char> err{ParseErrc::InvalidSubcommand, tok};
+                err.remainder = anchor;
+                return std::unexpected(std::move(err));
             }
             static constexpr auto alts = variant_alternatives<V>::infos();
             template for (constexpr auto a : alts) {
@@ -1164,14 +1195,16 @@ namespace reopts {
                 if (named) {
                     auto sub = parse_cmdline<typename[:a:], Style, Char>(rest, cfg, false);
                     if (!sub) {
-                        return std::unexpected(sub.error());
+                        BasicParseError<Char> err = sub.error();
+                        attach_dispatch_context(err, anchor);
+                        return std::unexpected(std::move(err));
                     }
                     return V{std::move(*sub)};
                 }
             }
-            return std::expected<V, BasicParseError<Char>>(
-                std::unexpect, ParseErrc::InvalidSubcommand, tok
-            );
+            BasicParseError<Char> err{ParseErrc::InvalidSubcommand, tok};
+            err.remainder = anchor;
+            return std::unexpected(std::move(err));
         }
 
         // Bare-variant parse (top-level `std::variant`, no globals): the first
@@ -1191,7 +1224,7 @@ namespace reopts {
                 );
             }
             auto matched = parse_variant_alt<V, Style, Char>(
-                std::basic_string_view<Char>{rest[0]}, rest.subspan(1), cfg
+                std::basic_string_view<Char>{rest[0]}, rest.subspan(1), rest, cfg
             );
             if (!matched) {
                 return std::unexpected(matched.error());
@@ -1226,6 +1259,7 @@ namespace reopts {
                 );
             }
             auto const                   raw_tok = it.raw();
+            std::basic_string_view<Char> anchor  = it.remaining();
             std::basic_string_view<Char> tok     = *it;
             using Iterator = typename detail::BasicWinArgvView<Char>::iterator;
             std::optional<Iterator> held;
@@ -1236,17 +1270,17 @@ namespace reopts {
                 tok = **held;
             }
             ++it;
-            auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), cfg);
+            auto matched = parse_variant_alt<V, Style, Char>(tok, it.remaining(), anchor, cfg);
             if (!matched) {
-                std::basic_string_view<Char> subject = matched.error().argv;
-                if (matched.error().code == ParseErrc::InvalidSubcommand &&
-                    subject.data() == tok.data() && subject.size() == tok.size()) {
-                    subject = detail::raw_dequoted_range<Char>(
+                BasicParseError<Char> err = matched.error();
+                if (err.code == ParseErrc::InvalidSubcommand && err.argv.data() == tok.data() &&
+                    err.argv.size() == tok.size()) {
+                    err.argv = detail::raw_dequoted_range<Char>(
                         raw_tok, 0, detail::dequoted_length<Char>(raw_tok)
                     );
                 }
                 return std::expected<Parsed<T, Char>, BasicParseError<Char>>(
-                    std::unexpect, matched.error().code, subject, matched.error().value
+                    std::unexpect, std::move(err)
                 );
             }
             if constexpr (is_optional<T>::value) {
@@ -1394,7 +1428,7 @@ namespace reopts {
                 }
             }
             auto matched = detail::parse_variant_alt<V, Style, Char>(
-                std::basic_string_view<Char>{args[0]}, args.subspan(1), cfg
+                std::basic_string_view<Char>{args[0]}, args.subspan(1), args, cfg
             );
             if (!matched) {
                 return std::unexpected(matched.error());

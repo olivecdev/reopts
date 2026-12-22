@@ -261,7 +261,7 @@ multi-separator alphabets, and case-insensitive enum values.
 
 ```cpp
 if (!options) {
-    auto const& err = options.error();  // reopts::ParseError{code, argv}
+    auto const& err = options.error();  // reopts::ParseError{code, argv, depth, remainder}
     // err.code: NoArguments, MissingRequiredParam, InvalidParam,
     // InvalidSubcommand, InvalidFormat, InvalidChoice, ...
     // err.argv: the offending element (borrowed)

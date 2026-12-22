@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -114,6 +115,18 @@ namespace {
         std::variant<Add, Remove> cmd;
     };
 
+    struct Leaf {
+        [[= reopts::Pos]] std::string file = {};
+    };
+
+    struct Group {
+        std::variant<Leaf> sub{};
+    };
+
+    struct Nested {
+        std::variant<Group> cmd{};
+    };
+
     template <typename Struct>
     [[nodiscard]]
     std::expected<Struct, reopts::ParseError> parse(std::initializer_list<char const*> argv) {
@@ -136,6 +149,48 @@ namespace {
 
     bool contains(std::string_view hay, std::string_view needle) {
         return hay.find(needle) != std::string_view::npos;
+    }
+
+    std::span<char const* const> argv_anchor(reopts::ParseError const& err) {
+        return std::visit(
+            [](auto const& r) -> std::span<char const* const> {
+                using R = std::remove_cvref_t<decltype(r)>;
+                if constexpr (std::is_same_v<R, std::span<char const* const>>) {
+                    return r;
+                } else {
+                    return {};
+                }
+            },
+            err.remainder
+        );
+    }
+
+    std::string_view argv_token(std::span<char const* const> anchor, std::size_t at) {
+        return at < anchor.size() ? std::string_view{anchor[at]} : std::string_view{};
+    }
+
+    std::string_view
+    parent_arg(std::span<char const* const> anchor, std::span<char const* const> whole) {
+        if (anchor.empty() || anchor.data() == nullptr) {
+            return {};
+        }
+        auto offset = static_cast<std::size_t>(anchor.data() - whole.data());
+        return offset > 0 && offset <= whole.size() ? std::string_view{anchor.data()[-1]} :
+                                                      std::string_view{};
+    }
+
+    std::string_view cmdline_anchor(reopts::ParseError const& err) {
+        return std::visit(
+            [](auto const& r) -> std::string_view {
+                using R = std::remove_cvref_t<decltype(r)>;
+                if constexpr (std::is_same_v<R, std::string_view>) {
+                    return r;
+                } else {
+                    return {};
+                }
+            },
+            err.remainder
+        );
     }
 } // namespace
 
@@ -265,6 +320,103 @@ int main() {
         expect(res.error().argv == "frobnicate");
         auto offset = static_cast<std::size_t>(res.error().argv.data() - cmdline.data());
         expect(offset + res.error().argv.size() <= cmdline.size());
+    };
+
+    "error_context_defaults"_test = [] {
+        constexpr reopts::ParseError err{reopts::ParseErrc::InvalidParam, "x"};
+        static_assert(err.depth == 0);
+        static_assert(err.remainder.index() == 0);
+    };
+
+    "subcommand_matched_context"_test = [] {
+        std::vector<char const*>     storage{"add"};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::detail::parse_struct<Tool>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::MissingRequiredParam);
+        expect(res.error().depth == 1u);
+        auto anchor = argv_anchor(res.error());
+        expect(anchor.size() == 1u);
+        expect(argv_token(anchor, 0) == "add");
+    };
+
+    "subcommand_unknown_top_level_context"_test = [] {
+        std::vector<char const*>     storage{"frobnicate"};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::detail::parse_struct<Tool>(span);
+        expect(!res.has_value());
+        expect(res.error().depth == 0u);
+        auto anchor = argv_anchor(res.error());
+        expect(anchor.size() == 1u);
+        expect(argv_token(anchor, 0) == "frobnicate");
+    };
+
+    "subcommand_unknown_inner_context"_test = [] {
+        std::vector<char const*>     storage{"group", "frobnicate"};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::detail::parse_struct<Nested>(span);
+        expect(!res.has_value());
+        expect(res.error().depth == 1u);
+        auto anchor = argv_anchor(res.error());
+        expect(anchor.size() == 1u);
+        expect(argv_token(anchor, 0) == "frobnicate");
+        expect(parent_arg(anchor, span) == "group");
+    };
+
+    "subcommand_leaf_context_is_innermost"_test = [] {
+        std::vector<char const*>     storage{"group", "leaf"};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::detail::parse_struct<Nested>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::MissingRequiredParam);
+        expect(res.error().depth == 2u);
+        auto anchor = argv_anchor(res.error());
+        expect(anchor.size() == 1u);
+        expect(argv_token(anchor, 0) == "leaf");
+        expect(parent_arg(anchor, span) == "group");
+    };
+
+    "subcommand_explicit_empty_token_context"_test = [] {
+        std::vector<char const*>     storage{""};
+        std::span<char const* const> span{storage.data(), storage.size()};
+        auto                         res = reopts::detail::parse_struct<Tool>(span);
+        expect(!res.has_value());
+        expect(res.error().code == reopts::ParseErrc::InvalidSubcommand);
+        expect(res.error().depth == 0u);
+        auto anchor = argv_anchor(res.error());
+        expect(anchor.size() == 1u);
+        expect(argv_token(anchor, 0).empty());
+    };
+
+    "subcommand_cmdline_context_borrows_raw"_test = [] {
+        std::string_view input{"tool frobnicate"};
+        auto             res = reopts::parse<Tool>(input);
+        expect(!res.has_value());
+        expect(res.error().depth == 0u);
+        auto anchor = cmdline_anchor(res.error());
+        expect(anchor == "frobnicate");
+        expect(anchor.data() >= input.data() && anchor.data() < input.data() + input.size());
+    };
+
+    "subcommand_cmdline_quoted_context_is_raw"_test = [] {
+        std::string_view input{R"(tool "add")"};
+        auto             res = reopts::parse<Tool>(input);
+        expect(!res.has_value());
+        expect(res.error().depth == 1u);
+        auto anchor = cmdline_anchor(res.error());
+        expect(anchor.size() == 5u);
+        if (!anchor.empty()) {
+            expect(anchor.front() == '"');
+        }
+        expect(anchor.data() >= input.data() && anchor.data() < input.data() + input.size());
+    };
+
+    "subcommand_cmdline_nested_depth"_test = [] {
+        std::string_view input{"tool group leaf"};
+        auto             res = reopts::parse<Nested>(input);
+        expect(!res.has_value());
+        expect(res.error().depth == 2u);
+        expect(cmdline_anchor(res.error()) == "leaf");
     };
 
     "subcommand_wide"_test = [] {

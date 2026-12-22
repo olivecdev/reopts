@@ -677,6 +677,13 @@ namespace reopts::detail {
                 return cur_.remaining_after_current();
             }
 
+            // The raw command line starting at the current token:
+            // `remaining()` starts after it.
+            [[nodiscard]]
+            constexpr std::basic_string_view<Char> remaining_from_current() const noexcept {
+                return cur_.remaining();
+            }
+
             // Raw (still quoted) caller slice for the current token: stable
             // error attribution and the quoted-subcommand lifetime anchor.
             [[nodiscard]]

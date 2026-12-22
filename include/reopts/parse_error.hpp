@@ -6,10 +6,13 @@
 
 #include "reopts/style.hpp"
 
+#include <cstddef>
 #include <meta>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <variant>
 
 namespace reopts {
     /// Stable parse error codes. `code` is API; `argv` borrows input text.
@@ -50,6 +53,15 @@ namespace reopts {
         HelpRequested,
     };
 
+    /// Dispatch context of a parse failure: the input slice beginning at
+    /// the innermost failing subcommand token. `std::monostate` means no
+    /// dispatch was attempted; the span alternative is the argv path and
+    /// the string-view alternative the raw command-line path. Both borrow
+    /// caller input for the same lifetime as `BasicParseError::argv`.
+    template <typename Char>
+    using ParseRemainder =
+        std::variant<std::monostate, std::span<Char const* const>, std::basic_string_view<Char>>;
+
     /// Parse failure: a stable code plus the offending input text. All
     /// fields borrow; the error never owns a string.
     template <typename Char>
@@ -64,8 +76,17 @@ namespace reopts {
         /// no value. Borrowed only from caller argv (span parses);
         /// command-line parses leave it empty.
         std::basic_string_view<Char> value{};
+        /// Subcommand dispatches matched between the parse call and the
+        /// failure, relative to that call: 0 when the failure is in the
+        /// entry struct or its subcommand token, n when n levels matched.
+        std::size_t                  depth = 0;
+        /// Innermost failing dispatch, set once on propagation: the slice
+        /// beginning at the dispatched token, through the end of the input.
+        /// `std::monostate` when no dispatch was attempted. Borrows the same
+        /// input as `argv`, never a dequoted token buffer.
+        ParseRemainder<Char>         remainder{};
 
-        explicit BasicParseError(
+        constexpr explicit BasicParseError(
             ParseErrc c, std::basic_string_view<Char> argument = {},
             std::basic_string_view<Char> v = {}
         ) : code(c), argv(argument), value(v) {}

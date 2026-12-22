@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -109,6 +110,47 @@ namespace {
         __builtin_trap();
     }
 
+    template <typename Char>
+    void check_span_remainder(
+        reopts::BasicParseError<Char> const& err, std::span<Char const* const> args
+    ) {
+        if (err.depth > args.size()) {
+            fail("depth exceeds argv");
+        }
+        std::visit(
+            [&](auto const& rem) {
+                using R = std::remove_cvref_t<decltype(rem)>;
+                if constexpr (std::is_same_v<R, std::span<Char const* const>>) {
+                    if (!rem.empty() && (rem.data() < args.data() ||
+                                         rem.data() + rem.size() > args.data() + args.size())) {
+                        fail("argv remainder escapes argv");
+                    }
+                }
+            },
+            err.remainder
+        );
+    }
+
+    void
+    check_cmdline_remainder(reopts::BasicParseError<char> const& err, std::string_view cmdline) {
+        if (err.depth > cmdline.size() + 1) {
+            fail("depth exceeds cmdline");
+        }
+        std::visit(
+            [&](auto const& rem) {
+                using R = std::remove_cvref_t<decltype(rem)>;
+                if constexpr (std::is_same_v<R, std::string_view>) {
+                    if (!rem.empty() &&
+                        (rem.data() < cmdline.data() ||
+                         rem.data() + rem.size() > cmdline.data() + cmdline.size())) {
+                        fail("cmdline remainder escapes input");
+                    }
+                }
+            },
+            err.remainder
+        );
+    }
+
     template <typename T, typename Style, typename Char>
     void check_deterministic(std::span<Char const* const> args) {
         auto first_parse    = reopts::parse<T, Style, Char>(args);
@@ -122,6 +164,7 @@ namespace {
                     first_parse.error().argv != second_parse.error().argv) {
                     fail("nondeterministic error");
                 }
+                check_span_remainder(first_parse.error(), args);
                 auto volatile error_text = reopts::message(first_parse.error());
                 (void)error_text;
                 return false;
@@ -200,6 +243,9 @@ namespace {
             }
             if (!first_parse.has_value() && first_parse.error().code != second_parse.error().code) {
                 fail("nondeterministic cmdline error");
+            }
+            if (!first_parse.has_value()) {
+                check_cmdline_remainder(first_parse.error(), cmdline);
             }
         }
     }

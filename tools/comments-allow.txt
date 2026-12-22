@@ -183,6 +183,7 @@
 // Style comparator for the erased loop, chosen constevally per parse;
 // Sub-second inputs need an explicit Format with fraction
 // Subcommand arm; same tag-dispatch separation as the span-arm marker above.
+// Subcommand dispatch context: the innermost failing dispatch owns
 // Subcommand dispatch. Top-level positionals are
 // Subcommand remainder, normalized across lexer kinds: the argv
 // Subcommand slots carry the member name for missing-required
@@ -199,6 +200,7 @@
 // The negated form never takes a value (`--no-sync=x`
 // The overall consumption afterwards belongs to the
 // The payload is a time point `from_stream` cannot
+// The raw command line starting at the current token:
 // The schema struct and each subcommand alternative are
 // The slot's reflection info for the post-dispatch direct
 // The span member's reflection info for the post-parse direct
@@ -277,6 +279,7 @@
 // `parse_variant_alt` overload. Lets the erased loop below stay
 // `parser.hpp` when no member needs chrono, `chrono.hpp` for `Format`
 // `primary, alias, ...` as one immortal string (same pack pattern as
+// `remaining()` starts after it.
 // `require_args=false`: a bare subcommand token may carry zero args.
 // `short_names_of`: mutation feeding `define_static_string`).
 // `starts_with(view)`/`find(char)` lower to libc memcmp/memchr whose
@@ -561,6 +564,7 @@
 // template (not a function parameter): only template parameters are
 // template-parameter context).
 // the `--` remainder, never the positional fill). Gates top-level
+// the anchor, so an outer level only fills an empty remainder.
 // the assert passes, so it must stay well-formed — hence
 // the build.
 // the delimiter, matching argv semantics).

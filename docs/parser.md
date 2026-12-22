@@ -27,7 +27,7 @@ parse<T>(args | argc,argv | cmdline [, cfg])
   │                     match token → deliver → spec.func ──▶ assign_*<Struct, Member>
   │                     positional → subcommand hook ──▶ dispatch_subcommand_slot
   │                                                        └─▶ parse_variant_alt → recurse
-  └─ Parsed<T, Char>{value, prog}  /  BasicParseError<Char>{code, argv}
+  └─ Parsed<T, Char>{value, prog}  /  BasicParseError<Char>{code, argv, depth, remainder}
 ```
 
 One rule everywhere: `parse()` owns prog handling; the engine underneath never
@@ -217,8 +217,18 @@ and `MissingParamPrefix` (**reserved, currently unused**),
 `MissingRequiredParam`, `TrailingArgsNotSupported`, `InvalidParam`,
 `InvalidSubcommand` (kept distinct from `InvalidChoice`: bad subcommand
 vs. bad value), `HelpRequested` (leading help word under a style that
-declares `help_request_spellings()`; see below). `BasicParseError<Char>{code, argv}` borrows the offending
-argv element (narrow missing-required borrows the spec name).
+declares `help_request_spellings()`; see below). `BasicParseError<Char>`
+carries `code`, `argv`, `value`, `depth`, and `remainder`. `argv` borrows the
+offending argv element (narrow missing-required borrows the spec name).
+`depth` counts the subcommand dispatches matched between the parse call and
+the failure, relative to that call: 0 means the failure is in the entry
+struct or its subcommand token, n means n levels matched. `remainder` is the
+`ParseRemainder<Char>` of the innermost failing dispatch, beginning at the
+dispatched token: `std::monostate` when no dispatch was attempted,
+`std::span<Char const* const>` on the argv path, or
+`std::basic_string_view<Char>` on the raw command-line path. Both fields
+borrow the caller's input for the same lifetime as `argv`; neither
+allocates.
 `message(err)` renders a short phrase plus the quoted text when present —
 the only error-path API that allocates (cold path, like `help_message`).
 
